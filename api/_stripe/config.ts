@@ -33,7 +33,8 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
   let pricesPublished = false
   try {
     pricesPublished = await hasPublishedPrices(createServerSupabase(env))
-  } catch {
+  } catch (error) {
+    console.error('[stripe/config] vérification des prix impossible', error instanceof Error ? error.message.slice(0, 200) : 'erreur inconnue')
     pricesPublished = false
   }
 

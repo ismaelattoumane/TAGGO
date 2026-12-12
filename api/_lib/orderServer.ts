@@ -209,6 +209,11 @@ export async function hasPublishedPrices(client: SupabaseClient): Promise<boolea
     .eq('available', true)
     .not('price_cents', 'is', null)
 
-  if (error) return false
+  if (error) {
+    // Journal serveur uniquement (jamais renvoyé au client) : sans cela, une clé
+    // invalide, un droit manquant ou une mauvaise base ressemblent à « prix non publiés ».
+    console.error('[orders] lecture de product_variants impossible', error.code ?? 'sans_code', String(error.message).slice(0, 200))
+    return false
+  }
   return (count ?? 0) > 0
 }
