@@ -1,5 +1,5 @@
-import { BUSINESS, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business'
-import type { ContentDocument, ContentSection } from '../types'
+import { BUSINESS, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business.js'
+import type { ContentDocument, ContentSection } from '../types.js'
 
 export type CookieCategoryId = 'necessary' | 'preferences' | 'analytics' | 'marketing'
 

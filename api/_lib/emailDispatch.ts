@@ -1,6 +1,6 @@
-import { isValidEmail } from '../../src/lib/validators'
-import { buildEmailDedupeKey } from '../../src/emails'
-import type { EmailProvider, EmailType, RenderedEmail } from '../../src/emails/emailTypes'
+import { isValidEmail } from '../../src/lib/validators.js'
+import { buildEmailDedupeKey } from '../../src/emails/index.js'
+import type { EmailProvider, EmailType, RenderedEmail } from '../../src/emails/emailTypes.js'
 
 /**
  * ÉTAPE 10 — Envoi transactionnel idempotent (serveur uniquement).

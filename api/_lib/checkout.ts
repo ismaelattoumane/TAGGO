@@ -2,11 +2,11 @@ import {
   MAX_PAYMENT_LINE_QUANTITY,
   type CheckoutRequestItem,
   type PaymentErrorCode,
-} from '../../src/features/payments/paymentTypes'
-import { failure } from './errors'
-import { parseCheckoutItems, priceCart } from './pricing'
-import type { CatalogLookup, PricedCart } from './catalogTypes'
-import type { ApiResponse, StripeGateway } from './types'
+} from '../../src/features/payments/paymentTypes.js'
+import { failure } from './errors.js'
+import { parseCheckoutItems, priceCart } from './pricing.js'
+import type { CatalogLookup, PricedCart } from './catalogTypes.js'
+import type { ApiResponse, StripeGateway } from './types.js'
 
 /**
  * ÉTAPE 9 — Création d'une Checkout Session Stripe.

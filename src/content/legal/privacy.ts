@@ -1,5 +1,5 @@
-import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business'
-import type { ContentDocument } from '../types'
+import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business.js'
+import type { ContentDocument } from '../types.js'
 
 /**
  * ÉTAPE 10 — Politique de confidentialité / RGPD (route `/legal/privacy`).

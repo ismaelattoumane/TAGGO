@@ -1,9 +1,9 @@
-import { resolveAction } from './_lib/http'
-import type { ApiRequest, ApiResponse } from './_lib/types'
-import { adapt } from './_lib/vercelAdapter'
-import taggo from './_subscriptions/taggo'
-import renew from './_subscriptions/renew'
-import autoRenew from './_subscriptions/auto-renew'
+import { resolveAction } from './_lib/http.js'
+import type { ApiRequest, ApiResponse } from './_lib/types.js'
+import { adapt } from './_lib/vercelAdapter.js'
+import taggo from './_subscriptions/taggo.js'
+import renew from './_subscriptions/renew.js'
+import autoRenew from './_subscriptions/auto-renew.js'
 
 export async function handler(req: ApiRequest): Promise<ApiResponse> {
   switch (resolveAction(req, 'subscriptions')) {

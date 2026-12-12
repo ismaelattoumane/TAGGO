@@ -1,8 +1,8 @@
-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
-import { json } from '../_lib/http'
-import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
-import { requestTaggoRenewal, type SubscriptionFailureReason } from '../_lib/subscriptionServer'
-import type { ApiRequest, ApiResponse } from '../_lib/types'
+import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
+import { json } from '../_lib/http.js'
+import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
+import { requestTaggoRenewal, type SubscriptionFailureReason } from '../_lib/subscriptionServer.js'
+import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
  * ÉTAPE 12 — POST /api/subscriptions/renew?qr_id=…&auto_renew=…

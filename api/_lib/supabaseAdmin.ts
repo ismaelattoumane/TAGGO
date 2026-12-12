@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { isServerDatabaseConfigured, type ServerEnv } from './env'
+import { isServerDatabaseConfigured, type ServerEnv } from './env.js'
 
 /**
  * ÉTAPE 9 — Client Supabase côté serveur (service_role).

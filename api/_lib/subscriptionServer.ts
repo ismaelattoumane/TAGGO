@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isUuid } from './catalogTypes'
+import { isUuid } from './catalogTypes.js'
 
 /**
  * ÉTAPE 12 — Accès serveur aux abonnements TAGGO.

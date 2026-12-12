@@ -1,9 +1,9 @@
-import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env'
-import { json } from '../_lib/http'
-import { createServerSupabase } from '../_lib/supabaseAdmin'
-import { hasPublishedPrices } from '../_lib/orderServer'
-import type { PaymentConfigResponse } from '../../src/features/payments/paymentTypes'
-import type { ApiRequest, ApiResponse } from '../_lib/types'
+import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env.js'
+import { json } from '../_lib/http.js'
+import { createServerSupabase } from '../_lib/supabaseAdmin.js'
+import { hasPublishedPrices } from '../_lib/orderServer.js'
+import type { PaymentConfigResponse } from '../../src/features/payments/paymentTypes.js'
+import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
  * GET /api/stripe/config

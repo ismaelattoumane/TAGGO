@@ -1,5 +1,5 @@
-import { BUSINESS } from '../../config/business'
-import { clamp, escapeAttribute, escapeHtml } from '../escape'
+import { BUSINESS } from '../../config/business.js'
+import { clamp, escapeAttribute, escapeHtml } from '../escape.js'
 
 /**
  * ÉTAPE 10 — Gabarit d'email HTML + texte brut.

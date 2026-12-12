@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { EmailDeliveryStatus } from './emailDispatch'
-import type { EmailType } from '../../src/emails/emailTypes'
+import type { EmailDeliveryStatus } from './emailDispatch.js'
+import type { EmailType } from '../../src/emails/emailTypes.js'
 
 /**
  * ÉTAPE 10 — Journal d'email et déduplication (service_role uniquement).

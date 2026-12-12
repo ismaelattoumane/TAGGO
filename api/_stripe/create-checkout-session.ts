@@ -1,12 +1,12 @@
-import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env'
-import { createSupabaseCatalogLookup } from '../_lib/catalogServer'
-import { createCheckoutSession, checkoutResponse } from '../_lib/checkout'
-import { attachStripeSession, createShopOrder } from '../_lib/orderServer'
-import { createServerSupabase, createUserSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
-import { createStripeGateway } from '../_lib/stripeGateway'
-import { jsonBody, resolveAppUrl } from '../_lib/http'
-import { failure } from '../_lib/errors'
-import type { ApiRequest, ApiResponse } from '../_lib/types'
+import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env.js'
+import { createSupabaseCatalogLookup } from '../_lib/catalogServer.js'
+import { createCheckoutSession, checkoutResponse } from '../_lib/checkout.js'
+import { attachStripeSession, createShopOrder } from '../_lib/orderServer.js'
+import { createServerSupabase, createUserSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
+import { createStripeGateway } from '../_lib/stripeGateway.js'
+import { jsonBody, resolveAppUrl } from '../_lib/http.js'
+import { failure } from '../_lib/errors.js'
+import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
  * POST /api/stripe/create-checkout-session

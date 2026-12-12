@@ -1,7 +1,7 @@
-import { adapt } from './_lib/vercelAdapter'
-import { readServerEnv } from './_lib/env'
-import { buildSitemapXml } from './_lib/sitemap'
-import type { ApiRequest, ApiResponse } from './_lib/types'
+import { adapt } from './_lib/vercelAdapter.js'
+import { readServerEnv } from './_lib/env.js'
+import { buildSitemapXml } from './_lib/sitemap.js'
+import type { ApiRequest, ApiResponse } from './_lib/types.js'
 
 /**
  * GET /sitemap.xml

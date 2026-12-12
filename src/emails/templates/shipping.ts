@@ -6,10 +6,10 @@ import {
   paragraphText,
   renderEmailLayout,
   signatureShort,
-} from '../components/layout'
-import { clamp, safeUrl } from '../escape'
-import type { ShippingEmailData } from '../emailTypes'
-import { orderLinesHtml, orderLinesText, type EmailDraft } from './lineItems'
+} from '../components/layout.js'
+import { clamp, safeUrl } from '../escape.js'
+import type { ShippingEmailData } from '../emailTypes.js'
+import { orderLinesHtml, orderLinesText, type EmailDraft } from './lineItems.js'
 
 const INTRO = 'Ta commande TAGGO vient d’être remise au transporteur.'
 

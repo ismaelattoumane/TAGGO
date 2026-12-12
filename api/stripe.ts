@@ -1,9 +1,9 @@
-import { resolveAction } from './_lib/http'
-import type { ApiRequest, ApiResponse } from './_lib/types'
-import { adapt } from './_lib/vercelAdapter'
-import stripeConfig from './_stripe/config'
-import createCheckoutSession from './_stripe/create-checkout-session'
-import webhook from './_stripe/webhook'
+import { resolveAction } from './_lib/http.js'
+import type { ApiRequest, ApiResponse } from './_lib/types.js'
+import { adapt } from './_lib/vercelAdapter.js'
+import stripeConfig from './_stripe/config.js'
+import createCheckoutSession from './_stripe/create-checkout-session.js'
+import webhook from './_stripe/webhook.js'
 
 export async function handler(req: ApiRequest): Promise<ApiResponse> {
   switch (resolveAction(req, 'stripe')) {

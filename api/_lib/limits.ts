@@ -5,7 +5,7 @@
  * (quantité géante, panier surdimensionné, corps de webhook surdimensionné).
  */
 
-import { MAX_PAYMENT_LINE_QUANTITY, MAX_PAYMENT_LINES } from '../../src/features/payments/paymentTypes'
+import { MAX_PAYMENT_LINE_QUANTITY, MAX_PAYMENT_LINES } from '../../src/features/payments/paymentTypes.js'
 
 export { MAX_PAYMENT_LINE_QUANTITY, MAX_PAYMENT_LINES }
 

@@ -5,11 +5,11 @@ import {
   paragraphHtml,
   renderEmailLayout,
   signature,
-} from '../components/layout'
-import { safeUrl } from '../escape'
-import type { WelcomeEmailData } from '../emailTypes'
-import { promoBlocks } from './review'
-import type { EmailDraft } from './lineItems'
+} from '../components/layout.js'
+import { safeUrl } from '../escape.js'
+import type { WelcomeEmailData } from '../emailTypes.js'
+import { promoBlocks } from './review.js'
+import type { EmailDraft } from './lineItems.js'
 
 const INTRO = "Bienvenue dans l'univers TAGGO. Ici, les vêtements connectent le physique au numérique."
 

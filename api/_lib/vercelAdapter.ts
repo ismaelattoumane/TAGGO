@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { MAX_RAW_BODY_BYTES } from './limits'
-import type { ApiRequest, ApiResponse } from './types'
+import { MAX_RAW_BODY_BYTES } from './limits.js'
+import type { ApiRequest, ApiResponse } from './types.js'
 
 /**
  * Adaptateur Vercel (runtime Node.js).

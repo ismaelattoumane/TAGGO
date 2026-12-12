@@ -8,10 +8,10 @@ import {
   paragraphText,
   renderEmailLayout,
   signatureShort,
-} from '../components/layout'
-import { clamp, escapeHtml, safeUrl } from '../escape'
-import type { OrderEmailData } from '../emailTypes'
-import type { EmailDraft } from './lineItems'
+} from '../components/layout.js'
+import { clamp, escapeHtml, safeUrl } from '../escape.js'
+import type { OrderEmailData } from '../emailTypes.js'
+import type { EmailDraft } from './lineItems.js'
 
 const STEPS = [
   'Ouvre ton colis.',

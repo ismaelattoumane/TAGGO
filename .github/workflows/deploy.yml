@@ -47,6 +47,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: API ESM (simulation du runtime Vercel)
+        run: npm run check:api-esm
+
       - name: Upload artifact
         # Le build n'est publié que depuis main ; ailleurs il sert seulement de vérification.
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -1,8 +1,8 @@
-import { recordTaggoScan, type RecordScanOutcome } from '../_lib/analyticsServer'
-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
-import { json } from '../_lib/http'
-import { createServerSupabase } from '../_lib/supabaseAdmin'
-import type { ApiRequest, ApiResponse } from '../_lib/types'
+import { recordTaggoScan, type RecordScanOutcome } from '../_lib/analyticsServer.js'
+import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
+import { json } from '../_lib/http.js'
+import { createServerSupabase } from '../_lib/supabaseAdmin.js'
+import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
  * ÉTAPE 11 — POST /api/analytics/scan?public_id=TGG-XXXXXXX

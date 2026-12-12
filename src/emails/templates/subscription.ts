@@ -5,10 +5,10 @@ import {
   paragraphHtml,
   renderEmailLayout,
   signature,
-} from '../components/layout'
-import { safeUrl } from '../escape'
-import type { TaggoSubscriptionEmailData } from '../emailTypes'
-import type { EmailDraft } from './lineItems'
+} from '../components/layout.js'
+import { safeUrl } from '../escape.js'
+import type { TaggoSubscriptionEmailData } from '../emailTypes.js'
+import type { EmailDraft } from './lineItems.js'
 
 /**
  * ÉTAPE 12 — Emails d'abonnement TAGGO.

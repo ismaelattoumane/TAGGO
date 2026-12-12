@@ -1,4 +1,4 @@
-import { PAYMENT_CURRENCY } from '../../src/features/payments/paymentTypes'
+import { PAYMENT_CURRENCY } from '../../src/features/payments/paymentTypes.js'
 
 /**
  * ÉTAPE 9 — Types du catalogue serveur (source de vérité des prix).

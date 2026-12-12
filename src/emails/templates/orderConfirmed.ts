@@ -8,11 +8,11 @@ import {
   paragraphText,
   renderEmailLayout,
   signature,
-} from '../components/layout'
-import { BUSINESS } from '../../config/business'
-import { clamp, escapeHtml, safeUrl } from '../escape'
-import type { OrderEmailData } from '../emailTypes'
-import { orderLinesHtml, orderLinesText, type EmailDraft } from './lineItems'
+} from '../components/layout.js'
+import { BUSINESS } from '../../config/business.js'
+import { clamp, escapeHtml, safeUrl } from '../escape.js'
+import type { OrderEmailData } from '../emailTypes.js'
+import { orderLinesHtml, orderLinesText, type EmailDraft } from './lineItems.js'
 
 const NEXT_STEPS = [
   'choisir la destination de ton QR code',

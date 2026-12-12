@@ -1,20 +1,20 @@
-import { renderCartAbandonedEmail } from './templates/cartAbandoned'
-import { renderDeliveryEmail } from './templates/delivery'
-import { renderOrderConfirmationEmail } from './templates/orderConfirmed'
-import { renderPasswordResetEmail } from './templates/passwordReset'
-import { renderReviewRequestEmail } from './templates/review'
-import { renderShippingEmail } from './templates/shipping'
+import { renderCartAbandonedEmail } from './templates/cartAbandoned.js'
+import { renderDeliveryEmail } from './templates/delivery.js'
+import { renderOrderConfirmationEmail } from './templates/orderConfirmed.js'
+import { renderPasswordResetEmail } from './templates/passwordReset.js'
+import { renderReviewRequestEmail } from './templates/review.js'
+import { renderShippingEmail } from './templates/shipping.js'
 import {
   renderSubscriptionExpiredEmail,
   renderSubscriptionExpiringEmail,
   renderSubscriptionRenewedEmail,
-} from './templates/subscription'
-import { renderWelcomeEmail } from './templates/welcome'
-import { EMAIL_TYPES, type EmailTemplateData, type EmailType, type RenderedEmail } from './emailTypes'
+} from './templates/subscription.js'
+import { renderWelcomeEmail } from './templates/welcome.js'
+import { EMAIL_TYPES, type EmailTemplateData, type EmailType, type RenderedEmail } from './emailTypes.js'
 
 export { EMAIL_TYPES }
 export type { EmailTemplateData, EmailType, RenderedEmail }
-export type { EmailDraft } from './templates/lineItems'
+export type { EmailDraft } from './templates/lineItems.js'
 
 /**
  * ÉTAPE 10 — Rendu d'un email transactionnel.

@@ -7,10 +7,10 @@ import {
   paragraphHtml,
   renderEmailLayout,
   signature,
-} from '../components/layout'
-import { clamp, safeUrl } from '../escape'
-import type { EmailPromo, ReviewEmailData } from '../emailTypes'
-import type { EmailDraft } from './lineItems'
+} from '../components/layout.js'
+import { clamp, safeUrl } from '../escape.js'
+import type { EmailPromo, ReviewEmailData } from '../emailTypes.js'
+import type { EmailDraft } from './lineItems.js'
 
 const QUESTIONS = [
   'La coupe te convient-elle ?',

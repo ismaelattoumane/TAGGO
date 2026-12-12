@@ -1,12 +1,12 @@
-import { adapt } from '../_lib/vercelAdapter'
-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
-import { json } from '../_lib/http'
-import { failure } from '../_lib/errors'
-import { isUuid } from '../_lib/catalogTypes'
-import { extractBearerToken } from '../_lib/supabaseAdmin'
-import { createServerSupabase, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
-import { getOrderPaymentStatus } from '../_lib/orderServer'
-import type { ApiRequest, ApiResponse } from '../_lib/types'
+import { adapt } from '../_lib/vercelAdapter.js'
+import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
+import { json } from '../_lib/http.js'
+import { failure } from '../_lib/errors.js'
+import { isUuid } from '../_lib/catalogTypes.js'
+import { extractBearerToken } from '../_lib/supabaseAdmin.js'
+import { createServerSupabase, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
+import { getOrderPaymentStatus } from '../_lib/orderServer.js'
+import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
  * GET /api/orders/status?order_id=...

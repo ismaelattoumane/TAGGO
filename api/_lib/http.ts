@@ -1,5 +1,5 @@
-import { MAX_RAW_BODY_BYTES } from './limits'
-import type { ApiRequest, ApiResponse } from './types'
+import { MAX_RAW_BODY_BYTES } from './limits.js'
+import type { ApiRequest, ApiResponse } from './types.js'
 
 /**
  * ÉTAPE 9 — Lecture du corps de requête.

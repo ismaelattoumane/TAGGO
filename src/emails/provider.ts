@@ -1,4 +1,4 @@
-import type { EmailProvider, EmailSendRequest, EmailSendResult } from './emailTypes'
+import type { EmailProvider, EmailSendRequest, EmailSendResult } from './emailTypes.js'
 
 /**
  * ÉTAPE 10 — Provider d'emails.
