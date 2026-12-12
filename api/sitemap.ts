@@ -1,3 +1,4 @@
+import { adapt } from './_lib/vercelAdapter'
 import { readServerEnv } from './_lib/env'
 import { buildSitemapXml } from './_lib/sitemap'
 import type { ApiRequest, ApiResponse } from './_lib/types'
@@ -9,7 +10,7 @@ import type { ApiRequest, ApiResponse } from './_lib/types'
  * 404 tant que `APP_URL` n'est pas configurée : le domaine public de TAGGO n'est
  * pas connu, et aucune URL absolue n'est inventée.
  */
-export default async function handler(_req: ApiRequest): Promise<ApiResponse> {
+export async function handler(_req: ApiRequest): Promise<ApiResponse> {
   const env = readServerEnv()
   if (!env.appUrl) {
     return { status: 404, body: { ok: false, error: 'app_url_not_configured' } }
@@ -24,3 +25,7 @@ export default async function handler(_req: ApiRequest): Promise<ApiResponse> {
     },
   }
 }
+
+export const config = { api: { bodyParser: false } }
+
+export default adapt(handler)

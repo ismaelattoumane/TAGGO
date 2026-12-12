@@ -1,17 +1,11 @@
+import { resolveAction } from './_lib/http'
 import type { ApiRequest, ApiResponse } from './_lib/types'
+import { adapt } from './_lib/vercelAdapter'
 import scan from './_analytics/scan'
 import taggo from './_analytics/taggo'
 
-function route(req: ApiRequest): string | undefined {
-  const url = req.url ?? ''
-  const path = url.split('?')[0] ?? ''
-  const parts = path.split('/').filter(Boolean)
-  const idx = parts.indexOf('analytics')
-  return idx >= 0 ? parts[idx + 1] : parts[parts.length - 1]
-}
-
-export default async function handler(req: ApiRequest): Promise<ApiResponse> {
-  switch (route(req)) {
+export async function handler(req: ApiRequest): Promise<ApiResponse> {
+  switch (resolveAction(req, 'analytics')) {
     case 'scan':
       return scan(req)
     case 'taggo':
@@ -20,3 +14,8 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
       return { status: 404, body: { ok: false, error: 'not_found' } }
   }
 }
+
+// Corps brut indispensable à la signature du webhook Stripe : voir _lib/vercelAdapter.ts.
+export const config = { api: { bodyParser: false } }
+
+export default adapt(handler)
