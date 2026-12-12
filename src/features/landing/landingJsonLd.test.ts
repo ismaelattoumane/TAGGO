@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FAQ_ITEMS } from './landingFaqItems'
-import { buildLandingJsonLd, serializeJsonLd } from './landingStructuredData'
+import { buildLandingJsonLd, serializeJsonLd } from './landingJsonLd'
 
 const options = {
   origin: 'https://taggo.space/',

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { BUSINESS } from '../../config/business'
 import { FAQ_ITEMS } from './landingFaqItems'
-import { buildLandingJsonLd, serializeJsonLd } from './landingStructuredData'
+import { buildLandingJsonLd, serializeJsonLd } from './landingJsonLd'
 
 type LandingStructuredDataProps = { title: string; description: string }
 

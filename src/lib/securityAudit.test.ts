@@ -178,7 +178,8 @@ describe('audit de sécurité — surface serveur', () => {
     const endpoints = listFiles(resolve(root, 'api'), ['.ts'])
       .filter((file) => !file.endsWith('.test.ts'))
       .filter((file) => !file.includes(`${join('_lib', '')}`))
-      .map((file) => relative(root, file))
+      .map((file) => relative(root, file).split('\\').join('/'))
+      .sort()
 
     // Les dossiers `_analytics`, `_stripe` et `_subscriptions` sont préfixés par
     // `_` : Vercel ne les déploie pas comme fonctions. Ils ne sont atteignables
@@ -600,7 +601,7 @@ describe('audit de sécurité — abonnements TAGGO', () => {
   it('n’écrit jamais une date, un statut ou un identifiant Stripe depuis le navigateur', () => {
     for (const file of subscriptionFiles) {
       const source = read(file)
-      const clientSide = file.includes(`${join('src', '')}`) || file.includes('api/_subscriptions')
+      const clientSide = file.includes(`${join('src', '')}`) || file.split('\\').join('/').includes('api/_subscriptions')
 
       if (!clientSide) continue
 

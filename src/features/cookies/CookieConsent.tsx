@@ -8,7 +8,7 @@ import {
   rejectAllCookieConsent,
   writeCookieConsent,
   type CookieConsentState,
-} from './cookieConsent'
+} from './cookieConsentState'
 import './CookieConsent.css'
 
 function getLocalStorage(): Storage | null {
