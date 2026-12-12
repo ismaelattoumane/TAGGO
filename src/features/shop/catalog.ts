@@ -37,7 +37,7 @@ function createVariant(
   }
 }
 
-const TSHIRT_VARIANT = createVariant('tshirt-taggo', 'default')
+const TSHIRT_VARIANT = createVariant('tshirt-taggo', 'default', { priceCents: 3000 })
 
 const HOODIE_VARIANT = createVariant('hoodie-taggo', 'default', {
   available: false,
