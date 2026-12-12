@@ -14,6 +14,12 @@ function request(): ApiRequest {
 }
 
 describe('sitemap', () => {
+  it('ne contient aucune URL en double', () => {
+    const locs = [...buildSitemapXml('https://example.test').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])
+    expect(locs.length).toBeGreaterThan(0)
+    expect(new Set(locs).size).toBe(locs.length)
+  })
+
   it('refuse de répondre tant que APP_URL n’est pas configurée', async () => {
     const previous = process.env.APP_URL
     delete process.env.APP_URL
