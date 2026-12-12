@@ -1,21 +1,14 @@
+import { resolveAction } from './_lib/http'
 import type { ApiRequest, ApiResponse } from './_lib/types'
-import config from './_stripe/config'
+import { adapt } from './_lib/vercelAdapter'
+import stripeConfig from './_stripe/config'
 import createCheckoutSession from './_stripe/create-checkout-session'
 import webhook from './_stripe/webhook'
 
-function route(req: ApiRequest): string | undefined {
-  const url = req.url ?? ''
-  const path = url.split('?')[0] ?? ''
-  const parts = path.split('/').filter(Boolean)
-  // /api/stripe/<action>
-  const idx = parts.indexOf('stripe')
-  return idx >= 0 ? parts[idx + 1] : parts[parts.length - 1]
-}
-
-export default async function handler(req: ApiRequest): Promise<ApiResponse> {
-  switch (route(req)) {
+export async function handler(req: ApiRequest): Promise<ApiResponse> {
+  switch (resolveAction(req, 'stripe')) {
     case 'config':
-      return config(req)
+      return stripeConfig(req)
     case 'create-checkout-session':
       return createCheckoutSession(req)
     case 'webhook':
@@ -24,3 +17,8 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
       return { status: 404, body: { ok: false, error: 'not_found' } }
   }
 }
+
+// Corps brut indispensable à la signature du webhook Stripe : voir _lib/vercelAdapter.ts.
+export const config = { api: { bodyParser: false } }
+
+export default adapt(handler)

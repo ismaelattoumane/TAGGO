@@ -1,3 +1,4 @@
+import { adapt } from '../_lib/vercelAdapter'
 import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
 import { json } from '../_lib/http'
 import { failure } from '../_lib/errors'
@@ -14,7 +15,7 @@ import type { ApiRequest, ApiResponse } from '../_lib/types'
  * serveur via `auth.uid()`, pas via un paramètre `userId`).
  * Ne peut jamais DÉCLENCHER un paiement : lecture seule.
  */
-export default async function handler(req: ApiRequest): Promise<ApiResponse> {
+export async function handler(req: ApiRequest): Promise<ApiResponse> {
   if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
     return failure('invalid_request')
   }
@@ -47,3 +48,7 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
     taggoCount: status.taggoCount,
   })
 }
+
+export const config = { api: { bodyParser: false } }
+
+export default adapt(handler)

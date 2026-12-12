@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { LandingPage } from './LandingPage'
 import { FAQ_ITEMS } from './landingFaqItems'
-import { buildLandingJsonLd, serializeJsonLd } from './landingStructuredData'
+import { buildLandingJsonLd, serializeJsonLd } from './landingJsonLd'
 
 /**
  * Landing TAGGO — rendu, contenu essentiel et données structurées.

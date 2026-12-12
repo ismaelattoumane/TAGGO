@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import vercelConfigFile from '../../../vercel.json'
 import { buildSitemapXml, STATIC_SITEMAP_ENTRIES, productSitemapEntries } from '../../../api/_lib/sitemap'
-import handler from '../../../api/sitemap'
+import { handler } from '../../../api/sitemap'
 import type { ApiRequest } from '../../../api/_lib/types'
 
 /**

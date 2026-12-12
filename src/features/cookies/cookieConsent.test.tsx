@@ -9,7 +9,7 @@ import {
   readCookieConsent,
   rejectAllCookieConsent,
   writeCookieConsent,
-} from './cookieConsent'
+} from './cookieConsentState'
 
 /**
  * Étape 10 — Consentement cookies.

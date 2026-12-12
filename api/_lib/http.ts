@@ -77,3 +77,18 @@ export function resolveAppUrl(req: ApiRequest, configuredAppUrl?: string): strin
 
   return 'http://localhost:5173'
 }
+
+/**
+ * Action d'un routeur « un fichier, plusieurs routes » (ex. /api/stripe/webhook).
+ * Sur Vercel, la réécriture `/api/stripe/:action` → `/api/stripe` peut présenter
+ * l'URL réécrite : le paramètre `action` est alors fourni dans la query.
+ */
+export function resolveAction(req: ApiRequest, segment: string): string | undefined {
+  const path = (req.url ?? '').split('?')[0] ?? ''
+  const parts = path.split('/').filter(Boolean)
+  const idx = parts.indexOf(segment)
+  const fromPath = idx >= 0 ? parts[idx + 1] : parts[parts.length - 1]
+  if (fromPath && fromPath !== segment) return fromPath
+  const fromQuery = req.query?.action
+  return Array.isArray(fromQuery) ? fromQuery[0] : fromQuery
+}

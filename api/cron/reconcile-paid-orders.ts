@@ -1,3 +1,4 @@
+import { adapt } from '../_lib/vercelAdapter'
 import { timingSafeEqual } from 'node:crypto'
 import { readServerEnv, isServerDatabaseConfigured } from '../_lib/env'
 import { getHeader, json } from '../_lib/http'
@@ -30,7 +31,7 @@ function hasValidCronAuthorization(header: string | null, secret: string): boole
  * tous leurs TAGGO. Le secret CRON_SECRET est obligatoire et la RPC SQL ne
  * retourne que les commandes réellement sous-équipées.
  */
-export default async function handler(req: ApiRequest): Promise<ApiResponse> {
+export async function handler(req: ApiRequest): Promise<ApiResponse> {
   if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
     return json(405, { ok: false, error: 'method_not_allowed' })
   }
@@ -109,3 +110,7 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
     failed,
   })
 }
+
+export const config = { api: { bodyParser: false } }
+
+export default adapt(handler)
