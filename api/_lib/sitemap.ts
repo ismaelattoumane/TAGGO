@@ -51,7 +51,14 @@ function escapeXml(value: string): string {
 
 export function buildSitemapXml(appUrl: string): string {
   const base = appUrl.replace(/\/+$/, '')
-  const entries = [...STATIC_SITEMAP_ENTRIES, ...productSitemapEntries()]
+  // Une URL ne doit apparaître qu'une fois : `/shipping` est à la fois une page
+  // publique et un document légal. On garde la première entrée rencontrée.
+  const seen = new Set<string>()
+  const entries = [...STATIC_SITEMAP_ENTRIES, ...productSitemapEntries()].filter((entry) => {
+    if (seen.has(entry.path)) return false
+    seen.add(entry.path)
+    return true
+  })
 
   const urls = entries
     .map(
