@@ -88,6 +88,34 @@ describe('adapt — requête', () => {
     expect(verified).toBe(true)
   })
 
+  it('ne déclenche pas le parseur paresseux de req.body de Vercel (corps brut intact)', async () => {
+    let received: unknown
+    let lazyBodyTouched = false
+    server = createServer((req, res) => {
+      // Imite l'aide de Vercel : `body` parse et consomme le flux au premier accès.
+      Object.defineProperty(req, 'body', {
+        configurable: true,
+        get: () => {
+          lazyBodyTouched = true
+          return { parsed: true }
+        },
+      })
+      void adapt(async (apiReq) => {
+        received = apiReq.body
+        return { status: 200, body: { ok: true } }
+      })(req, res)
+    })
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+    const payload = '{ "id" : "evt_1",  "spaced":   true }'
+    const res = await fetch(`${base}/api/stripe/webhook`, { method: 'POST', body: payload })
+
+    expect(res.status).toBe(200)
+    expect(received).toBe(payload)
+    expect(lazyBodyTouched).toBe(false)
+  })
+
   it('refuse un corps trop gros avec 413', async () => {
     const base = await start(async () => ({ status: 200, body: { ok: true } }))
     const res = await fetch(`${base}/api/x`, { method: 'POST', body: 'x'.repeat(MAX_RAW_BODY_BYTES + 1) })
