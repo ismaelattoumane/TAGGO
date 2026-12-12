@@ -95,13 +95,18 @@ export function adapt(handler: ApiHandler): NodeHandler {
     const url = nodeReq.url ?? '/'
 
     try {
-      // Si la plateforme a déjà consommé et parsé le corps, on le reprend tel
-      // quel (le flux est épuisé) ; sinon on lit le flux brut.
-      const preParsed = (nodeReq as { body?: unknown }).body
-      let body: unknown = preParsed
-      if (body === undefined && method !== 'GET' && method !== 'HEAD') {
-        const raw = await readStream(nodeReq)
-        body = raw === '' ? undefined : raw
+      // IMPORTANT : on lit le flux AVANT de toucher à `req.body`. Sur Vercel, `body`
+      // est une propriété paresseuse qui parse (et consomme) le flux dès qu'on y
+      // accède : le corps brut serait perdu et la signature Stripe ne passerait plus.
+      // On ne reprend `req.body` que si le flux a déjà été consommé en amont.
+      let body: unknown
+      if (method !== 'GET' && method !== 'HEAD') {
+        if (nodeReq.readableEnded || nodeReq.destroyed) {
+          body = (nodeReq as { body?: unknown }).body
+        } else {
+          const raw = await readStream(nodeReq)
+          body = raw === '' ? undefined : raw
+        }
       }
 
       const apiReq: ApiRequest = {
