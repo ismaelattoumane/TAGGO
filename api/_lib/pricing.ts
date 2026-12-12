@@ -3,7 +3,7 @@ import {
   MAX_PAYMENT_LINES,
   type CheckoutRequestItem,
   type PaymentErrorCode,
-} from '../../src/features/payments/paymentTypes'
+} from '../../src/features/payments/paymentTypes.js'
 import {
   isSupportedCurrency,
   isUuid,
@@ -11,7 +11,7 @@ import {
   type PricedCart,
   type PricedCartLine,
   type ServerCatalogEntry,
-} from './catalogTypes'
+} from './catalogTypes.js'
 
 /**
  * ÉTAPE 9 — Tarification serveur.

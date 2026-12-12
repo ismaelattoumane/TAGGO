@@ -1,5 +1,5 @@
-import { escapeHtml, clamp } from '../escape'
-import type { EmailOrderLine } from '../emailTypes'
+import { escapeHtml, clamp } from '../escape.js'
+import type { EmailOrderLine } from '../emailTypes.js'
 
 /** Brouillon d'email avant assemblage (type, destinataire). */
 export type EmailDraft = {

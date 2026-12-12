@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { OrderLineDraft } from '../../src/emails/templates/lineItems'
-import { isValidEmail } from '../../src/lib/validators'
-import type { OrderEmailContext } from './emailTriggers'
+import type { OrderLineDraft } from '../../src/emails/templates/lineItems.js'
+import { isValidEmail } from '../../src/lib/validators.js'
+import type { OrderEmailContext } from './emailTriggers.js'
 
 /**
  * ÉTAPE 10 — Lecture serveur des données nécessaires à l'email de commande.

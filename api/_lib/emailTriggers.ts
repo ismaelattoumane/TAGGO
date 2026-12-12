@@ -1,4 +1,4 @@
-import { renderEmail } from '../../src/emails'
+import { renderEmail } from '../../src/emails/index.js'
 import type {
   CartAbandonedEmailData,
   EmailPromo,
@@ -7,9 +7,9 @@ import type {
   ReviewEmailData,
   ShippingEmailData,
   WelcomeEmailData,
-} from '../../src/emails/emailTypes'
-import type { OrderLineDraft } from '../../src/emails/templates/lineItems'
-import type { EmailJob } from './emailDispatch'
+} from '../../src/emails/emailTypes.js'
+import type { OrderLineDraft } from '../../src/emails/templates/lineItems.js'
+import type { EmailJob } from './emailDispatch.js'
 
 /**
  * ÉTAPE 10 — Construction des emails transactionnels à partir d'événements

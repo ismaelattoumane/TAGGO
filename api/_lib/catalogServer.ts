@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isUuid, type CatalogLookup, type ServerCatalogEntry } from './catalogTypes'
+import { isUuid, type CatalogLookup, type ServerCatalogEntry } from './catalogTypes.js'
 
 /**
  * ÉTAPE 9 — Lecture serveur du catalogue Supabase.

@@ -1,12 +1,12 @@
 import Stripe from 'stripe'
-import { assertTestModeKey } from './env'
-import { WEBHOOK_TOLERANCE_SECONDS } from './limits'
+import { assertTestModeKey } from './env.js'
+import { WEBHOOK_TOLERANCE_SECONDS } from './limits.js'
 import type {
   StripeCheckoutSessionInput,
   StripeCheckoutSessionOutput,
   StripeEvent,
   StripeGateway,
-} from './types'
+} from './types.js'
 
 /**
  * ÉTAPE 9 — passerelle Stripe (serveur uniquement).

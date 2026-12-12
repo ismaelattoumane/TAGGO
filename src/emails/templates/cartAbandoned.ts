@@ -5,11 +5,11 @@ import {
   paragraphHtml,
   renderEmailLayout,
   signatureShort,
-} from '../components/layout'
-import { clamp, safeUrl } from '../escape'
-import type { CartAbandonedEmailData } from '../emailTypes'
-import { promoBlocks } from './review'
-import type { EmailDraft } from './lineItems'
+} from '../components/layout.js'
+import { clamp, safeUrl } from '../escape.js'
+import type { CartAbandonedEmailData } from '../emailTypes.js'
+import { promoBlocks } from './review.js'
+import type { EmailDraft } from './lineItems.js'
 
 const INTRO = 'Ton panier TAGGO t’attend toujours.'
 

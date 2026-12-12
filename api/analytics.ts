@@ -1,8 +1,8 @@
-import { resolveAction } from './_lib/http'
-import type { ApiRequest, ApiResponse } from './_lib/types'
-import { adapt } from './_lib/vercelAdapter'
-import scan from './_analytics/scan'
-import taggo from './_analytics/taggo'
+import { resolveAction } from './_lib/http.js'
+import type { ApiRequest, ApiResponse } from './_lib/types.js'
+import { adapt } from './_lib/vercelAdapter.js'
+import scan from './_analytics/scan.js'
+import taggo from './_analytics/taggo.js'
 
 export async function handler(req: ApiRequest): Promise<ApiResponse> {
   switch (resolveAction(req, 'analytics')) {

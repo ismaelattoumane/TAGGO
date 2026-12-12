@@ -1,9 +1,9 @@
-import type { ApiResponse } from './types'
+import type { ApiResponse } from './types.js'
 import {
   PAYMENT_ERROR_MESSAGES,
   type PaymentError,
   type PaymentErrorCode,
-} from '../../src/features/payments/paymentTypes'
+} from '../../src/features/payments/paymentTypes.js'
 
 /**
  * ÉTAPE 9 — Erreurs serveur.

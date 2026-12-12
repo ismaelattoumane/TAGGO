@@ -5,11 +5,11 @@ import {
   SCAN_PERIOD_DAYS,
   type ScanPeriodDays,
   type ScanStatsFailure,
-} from '../_lib/analyticsServer'
-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
-import { json } from '../_lib/http'
-import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
-import type { ApiRequest, ApiResponse } from '../_lib/types'
+} from '../_lib/analyticsServer.js'
+import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
+import { json } from '../_lib/http.js'
+import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
+import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
  * ÉTAPE 11 — GET /api/analytics/taggo?qr_id=…&days=7|30|90

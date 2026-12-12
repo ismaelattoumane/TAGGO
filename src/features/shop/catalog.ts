@@ -1,5 +1,5 @@
-import type { Product, ProductVariant } from './productTypes'
-import { isVariantAvailable } from './productTypes'
+import type { Product, ProductVariant } from './productTypes.js'
+import { isVariantAvailable } from './productTypes.js'
 
 /**
  * TAGGO shop catalog — the only place products, variants and prices are declared.

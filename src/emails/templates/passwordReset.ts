@@ -5,10 +5,10 @@ import {
   paragraphHtml,
   renderEmailLayout,
   signatureShort,
-} from '../components/layout'
-import { clamp, safeUrl } from '../escape'
-import type { PasswordResetEmailData } from '../emailTypes'
-import type { EmailDraft } from './lineItems'
+} from '../components/layout.js'
+import { clamp, safeUrl } from '../escape.js'
+import type { PasswordResetEmailData } from '../emailTypes.js'
+import type { EmailDraft } from './lineItems.js'
 
 const INTRO =
   'Une demande de réinitialisation du mot de passe de ton compte TAGGO a été effectuée.'

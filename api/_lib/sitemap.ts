@@ -1,5 +1,5 @@
-import { LEGAL_DOCUMENT_PATHS } from '../../src/content/legal'
-import { listShopProducts } from '../../src/features/shop/catalog'
+import { LEGAL_DOCUMENT_PATHS } from '../../src/content/legal/index.js'
+import { listShopProducts } from '../../src/features/shop/catalog.js'
 
 /**
  * ÉTAPE 10 — Sitemap XML généré côté serveur.

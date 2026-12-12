@@ -1,12 +1,12 @@
-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
-import { json } from '../_lib/http'
-import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
+import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
+import { json } from '../_lib/http.js'
+import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
 import {
   getTaggoSubscriptionState,
   RENEWAL_PRICE_CONFIGURED,
   type SubscriptionFailureReason,
-} from '../_lib/subscriptionServer'
-import type { ApiRequest, ApiResponse } from '../_lib/types'
+} from '../_lib/subscriptionServer.js'
+import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
  * ÉTAPE 12 — GET /api/subscriptions/taggo?qr_id=…

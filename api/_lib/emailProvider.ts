@@ -1,7 +1,7 @@
-import { readServerEnv } from './env'
-import { DisabledEmailProvider } from '../../src/emails/provider'
-import type { EmailProvider } from '../../src/emails/emailTypes'
-import { createMemoryEmailProvider } from '../../src/emails/provider'
+import { readServerEnv } from './env.js'
+import { DisabledEmailProvider } from '../../src/emails/provider.js'
+import type { EmailProvider } from '../../src/emails/emailTypes.js'
+import { createMemoryEmailProvider } from '../../src/emails/provider.js'
 
 /**
  * ÉTAPE 10 — Provider d'emails côté serveur.

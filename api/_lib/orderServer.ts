@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { CheckoutRequestItem } from '../../src/features/payments/paymentTypes'
-import type { PricedCart } from './catalogTypes'
-import type { CreatedOrder } from './checkout'
-import type { OrderForPayment, StripeEventStatus } from './webhook'
+import type { CheckoutRequestItem } from '../../src/features/payments/paymentTypes.js'
+import type { PricedCart } from './catalogTypes.js'
+import type { CreatedOrder } from './checkout.js'
+import type { OrderForPayment, StripeEventStatus } from './webhook.js'
 
 /**
  * ÉTAPE 9 — Accès serveur aux commandes.

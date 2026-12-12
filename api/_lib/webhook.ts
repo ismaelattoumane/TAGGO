@@ -1,5 +1,5 @@
-import { isUuid } from './catalogTypes'
-import type { StripeCheckoutSessionLike, StripeEvent } from './types'
+import { isUuid } from './catalogTypes.js'
+import type { StripeCheckoutSessionLike, StripeEvent } from './types.js'
 
 /**
  * ÉTAPE 9 — Traitement du webhook Stripe (serveur uniquement).
