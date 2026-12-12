@@ -203,7 +203,7 @@ export async function getOrderPaymentStatus(
 
 /** Le catalogue serveur a-t-il au moins une variante achetable ET tarifée ? */
 export async function hasPublishedPrices(client: SupabaseClient): Promise<boolean> {
-  const { count, error } = await client
+  const { count, error, status } = await client
     .from('product_variants')
     .select('id', { count: 'exact', head: true })
     .eq('available', true)
@@ -212,7 +212,12 @@ export async function hasPublishedPrices(client: SupabaseClient): Promise<boolea
   if (error) {
     // Journal serveur uniquement (jamais renvoyé au client) : sans cela, une clé
     // invalide, un droit manquant ou une mauvaise base ressemblent à « prix non publiés ».
-    console.error('[orders] lecture de product_variants impossible', error.code ?? 'sans_code', String(error.message).slice(0, 200))
+    console.error(
+      '[orders] lecture de product_variants impossible',
+      `http=${status}`,
+      error.code ?? 'sans_code',
+      String(error.message).slice(0, 200),
+    )
     return false
   }
   return (count ?? 0) > 0
