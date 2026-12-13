@@ -43,6 +43,7 @@ export type PaymentErrorCode =
   | 'stripe_error'
   | 'invalid_signature'
   | 'invalid_request'
+  | 'server_error'
 
 export type PaymentError = {
   code: PaymentErrorCode
@@ -106,4 +107,5 @@ export const PAYMENT_ERROR_MESSAGES: Record<PaymentErrorCode, string> = {
   stripe_error: 'Le paiement n’a pas pu être initialisé. Réessayez.',
   invalid_signature: 'Signature de paiement invalide.',
   invalid_request: 'Requête de paiement invalide.',
+  server_error: 'Une erreur est survenue de notre côté. Réessayez dans un instant.',
 }
