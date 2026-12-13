@@ -124,8 +124,11 @@ export function adapt(handler: ApiHandler): NodeHandler {
         sendError(res, 413, 'payload_too_large')
         return
       }
-      // Jamais le message d'erreur au client : il pourrait contenir des détails internes.
-      console.error('[api] unhandled error', error instanceof Error ? error.name : 'unknown')
+      // Le détail reste dans les logs serveur ; jamais renvoyé au client.
+      console.error(
+        '[api] unhandled error',
+        error instanceof Error ? `${error.name}: ${error.message.slice(0, 300)}` : 'unknown',
+      )
       sendError(res, 500, 'internal_error')
     }
   }

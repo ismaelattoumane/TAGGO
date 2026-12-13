@@ -5,7 +5,7 @@ import { attachStripeSession, createShopOrder } from '../_lib/orderServer.js'
 import { createServerSupabase, createUserSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
 import { createStripeGateway } from '../_lib/stripeGateway.js'
 import { jsonBody, resolveAppUrl } from '../_lib/http.js'
-import { failure } from '../_lib/errors.js'
+import { failure, failureFromError } from '../_lib/errors.js'
 import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
@@ -50,17 +50,22 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
   }
 
   const appUrl = resolveAppUrl(req, env.appUrl)
-  const outcome = await createCheckoutSession(
-    {
-      createOrder: (orderInput) => createShopOrder(userSupabase, orderInput),
-      attachStripeSession: (orderId, sessionId) => attachStripeSession(supabase, orderId, sessionId, user.id),
-      stripe,
-      catalog: createSupabaseCatalogLookup(supabase),
-      successUrl: `${appUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancelUrl: `${appUrl}/checkout/cancel?session_id={CHECKOUT_SESSION_ID}`,
-    },
-    { body: jsonBody(req), userId: user.id },
-  )
+  let outcome: Awaited<ReturnType<typeof createCheckoutSession>>
+  try {
+    outcome = await createCheckoutSession(
+      {
+        createOrder: (orderInput) => createShopOrder(userSupabase, orderInput),
+        attachStripeSession: (orderId, sessionId) => attachStripeSession(supabase, orderId, sessionId, user.id),
+        stripe,
+        catalog: createSupabaseCatalogLookup(supabase),
+        successUrl: `${appUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${appUrl}/checkout/cancel?session_id={CHECKOUT_SESSION_ID}`,
+      },
+      { body: jsonBody(req), userId: user.id },
+    )
+  } catch (error) {
+    return failureFromError(error, 'stripe/create-checkout-session')
+  }
 
   return checkoutResponse(outcome)
 }
