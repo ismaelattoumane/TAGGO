@@ -23,6 +23,12 @@ export type ProductImage = {
 
 export type ProductVariant = {
   id: string
+  /**
+   * Identifiant (UUID) de la ligne correspondante dans `product_variants` côté
+   * serveur. C'est lui que le checkout envoie : `id` reste l'identifiant lisible
+   * du catalogue (panier, URLs). `null`/absent = pas de ligne serveur connue.
+   */
+  serverVariantId?: string | null
   productId: string
   /** `null` while the textile reference is not defined yet. */
   size: string | null
