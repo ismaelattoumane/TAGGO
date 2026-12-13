@@ -42,7 +42,10 @@ function toErrorResponse(response: CheckoutResponse): OrderPaymentStatusErrorRes
 }
 
 export function toPaymentErrorResponse(body: unknown): CheckoutResponse {
-  const code = isRecord(body) && typeof body.error === 'string' ? body.error : 'invalid_request'
+  // Le serveur répond { ok: false, code, message } ; `error` n'est utilisé que par
+  // les erreurs génériques (500, 413) de l'adaptateur.
+  const raw = isRecord(body) ? (typeof body.code === 'string' ? body.code : body.error) : undefined
+  const code = typeof raw === 'string' ? raw : 'invalid_request'
   const known = code in PAYMENT_ERROR_MESSAGES ? (code as keyof typeof PAYMENT_ERROR_MESSAGES) : 'invalid_request'
   return { ok: false, code: known, message: PAYMENT_ERROR_MESSAGES[known] }
 }

@@ -91,6 +91,13 @@ describe('requestCheckoutSession', () => {
 })
 
 describe('toPaymentErrorResponse', () => {
+  it('lit le code renvoyé par le serveur ({ ok, code, message })', () => {
+    expect(toPaymentErrorResponse({ ok: false, code: 'variant_unavailable', message: 'x' })).toMatchObject({
+      ok: false,
+      code: 'variant_unavailable',
+    })
+  })
+
   it('refuse un code inconnu', () => {
     expect(toPaymentErrorResponse({ error: 'oops' })).toMatchObject({
       ok: false,

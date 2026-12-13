@@ -37,9 +37,14 @@ function createVariant(
   }
 }
 
-const TSHIRT_VARIANT = createVariant('tshirt-taggo', 'default', { priceCents: 3000 })
+// UUID des lignes `product_variants` créées par la migration 20260930000000_stripe_payments.sql.
+const TSHIRT_VARIANT = createVariant('tshirt-taggo', 'default', {
+  serverVariantId: '11111111-1111-4111-8111-111111111112',
+  priceCents: 3000, // PRIX DE TEST staging uniquement : ne jamais fusionner dans main
+})
 
 const HOODIE_VARIANT = createVariant('hoodie-taggo', 'default', {
+  serverVariantId: '22222222-2222-4222-8222-222222222222',
   available: false,
 })
 

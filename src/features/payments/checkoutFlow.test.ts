@@ -58,6 +58,16 @@ describe('toCheckoutItems', () => {
     expect(toCheckoutItems([cartLine(2)])).toEqual([{ variantId: VARIANT_A, quantity: 2 }])
   })
 
+  it('envoie l’identifiant serveur de la variante quand il existe', () => {
+    const SERVER_ID = '11111111-1111-4111-8111-111111111112'
+    const line: CartLine = {
+      ...cartLine(1),
+      variant: { ...VARIANT, id: 'tshirt-taggo--default', serverVariantId: SERVER_ID },
+    }
+
+    expect(toCheckoutItems([line])).toEqual([{ variantId: SERVER_ID, quantity: 1 }])
+  })
+
   it('ignore les prix calculés localement', () => {
     const line = cartLine(3)
     const items = toCheckoutItems([line]) as Record<string, unknown>[]
