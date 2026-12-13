@@ -21,7 +21,10 @@ export type StartPaymentResult =
 
 /** Le panier ne doit contenir que des références et des quantités. */
 export function toCheckoutItems(lines: CartLine[]): { variantId: string; quantity: number }[] {
-  return lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity }))
+  return lines.map((line) => ({
+    variantId: line.variant.serverVariantId ?? line.variant.id,
+    quantity: line.quantity,
+  }))
 }
 
 export async function startStripeCheckout(lines: CartLine[]): Promise<StartPaymentResult> {
