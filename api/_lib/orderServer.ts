@@ -44,13 +44,13 @@ export async function attachStripeSession(
 ): Promise<void> {
   const { data: order, error: fetchError } = await client
     .from('orders')
-    .select('id, user_id, status, stripe_checkout_session_id')
+    .select('id, customer_id, status, stripe_checkout_session_id')
     .eq('id', orderId)
     .maybeSingle()
 
   if (fetchError || !order) throw new Error('order_session_link_failed')
-  const row = order as { id: string; user_id: string | null; status: string; stripe_checkout_session_id: string | null }
-  if (row.user_id !== expectedUserId) throw new Error('order_not_owned')
+  const row = order as { id: string; customer_id: string | null; status: string; stripe_checkout_session_id: string | null }
+  if (row.customer_id !== expectedUserId) throw new Error('order_not_owned')
   if (row.status !== 'pending') throw new Error('order_not_pending')
   if (row.stripe_checkout_session_id) throw new Error('stripe_session_already_attached')
 
