@@ -25,7 +25,10 @@ type CatalogRow = {
   currency: string | null
   available: boolean
   stock: number | null
-  products: CatalogProductRow | CatalogProductRow[] | null
+  /** Clé réelle renvoyée par PostgREST : l'alias `product:products!inner(...)` de VARIANT_SELECT. */
+  product?: CatalogProductRow | CatalogProductRow[] | null
+  /** Ancienne forme (sans alias), conservée par prudence. */
+  products?: CatalogProductRow | CatalogProductRow[] | null
 }
 
 const VARIANT_SELECT =
@@ -50,7 +53,8 @@ export function createSupabaseCatalogLookup(client: SupabaseClient): CatalogLook
 }
 
 export function toCatalogEntry(row: CatalogRow): ServerCatalogEntry {
-  const product = Array.isArray(row.products) ? row.products[0] : row.products
+  const joined = row.product ?? row.products
+  const product = Array.isArray(joined) ? joined[0] : joined
 
   return {
     variantId: row.id,
