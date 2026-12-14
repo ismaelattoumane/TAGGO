@@ -10,6 +10,7 @@ import { LocalAuthRepository } from '../features/auth/LocalAuthRepository'
 import { SupabaseAuthRepository } from '../features/auth/SupabaseAuthRepository'
 import type { AuthRepository } from '../features/auth/AuthRepository'
 import { safeAuthErrorLabel } from '../features/auth/authErrors'
+import { keepSameUser } from '../features/auth/keepSameUser'
 import type { AuthMode, AuthUser } from '../features/auth/authTypes'
 import { AuthContext, type AuthContextValue } from './authContextValue'
 import { isSupabaseConfigured } from '../lib/supabase'
@@ -53,7 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const unsubscribe = authRepository.onAuthStateChange((session) => {
       if (sessionInitialized) {
-        if (!cancelled) setUser(session.user)
+        if (!cancelled) setUser(keepSameUser(session.user))
         return
       }
       hasPendingSession = true
@@ -63,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const restoreSession = async () => {
       try {
         const session = await authRepository.getSession()
-        if (!cancelled) setUser(hasPendingSession ? pendingSession : session.user)
+        if (!cancelled) setUser(keepSameUser(hasPendingSession ? pendingSession : session.user))
       } catch (error) {
         // Seul un libellé technique non sensible est journalisé : ni l'objet
         // d'erreur ni son message, qui peut contenir un jeton ou un identifiant.
@@ -111,12 +112,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string) => {
     const authUser = await authRepository.signIn(email, password)
-    setUser(authUser)
+    setUser(keepSameUser(authUser))
   }, [])
 
   const signUp = useCallback(async (email: string, password: string, fullName: string) => {
     const authUser = await authRepository.signUp({ email, password, fullName })
-    setUser(authUser)
+    setUser(keepSameUser(authUser))
   }, [])
 
   const requestPasswordReset = useCallback(async (email: string) => {
