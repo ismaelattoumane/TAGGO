@@ -235,7 +235,9 @@ export class SupabaseQrRepository implements QrRepository {
 
     // Contenu du TAGGO : colonnes accordées au client (`grant update (title,
     // description, destination_url)`), le reste est refusé par PostgreSQL.
-    const content: UpdateQrInput = { title: values.title, destinationUrl: values.destinationUrl }
+    // Noms de COLONNES (snake_case) : un champ camelCase serait refusé par PostgREST
+    // (PGRST204, HTTP 400) et l'enregistrement échouerait toujours.
+    const content = { title: values.title, destination_url: values.destinationUrl }
     const { data: saved, error } = await requireClient().from('qr_codes').update(content).eq('id', id).eq('owner_id', ownerId).select('*').maybeSingle()
     if (error) throw error
 
