@@ -47,6 +47,7 @@ export function QrDetailPage() {
   const [qrSvg, setQrSvg] = useState('')
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(true)
+  const [notFound, setNotFound] = useState(false)
   const [saving, setSaving] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
@@ -58,10 +59,11 @@ export function QrDetailPage() {
         return
       }
 
+      setNotFound(false)
       try {
         const qr = await qrRepository.getById(qrId, user?.id)
         if (!qr) {
-          setMessage('QR non trouvé.')
+          setNotFound(true)
           setLoading(false)
           return
         }
@@ -162,6 +164,18 @@ export function QrDetailPage() {
       <DashboardLayout>
         <section className="panel" aria-busy="true">
           <p role="status">Chargement...</p>
+        </section>
+      </DashboardLayout>
+    )
+  }
+
+  if (notFound) {
+    return (
+      <DashboardLayout>
+        <section className="panel">
+          <h1>TAGGO introuvable</h1>
+          <p>Ce TAGGO n’apparaît pas dans votre compte.</p>
+          <Link to="/dashboard" className="ghost-button">Retour au tableau de bord</Link>
         </section>
       </DashboardLayout>
     )

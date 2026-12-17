@@ -58,6 +58,15 @@ function toRecord(row: SupabaseQr): QrRecord {
 }
 
 /**
+ * Une RPC `returns public.qr_codes` qui refuse sans erreur ne renvoie pas
+ * `null` via PostgREST, mais une ligne dont toutes les colonnes sont nulles.
+ */
+function toRecordOrNull(data: unknown): QrRecord | null {
+  const row = data as SupabaseQr | null
+  return row?.id ? toRecord(row) : null
+}
+
+/**
  * La vue publique ne projette que cinq colonnes : ni `owner_id`, ni horodatage
  * de cycle de vie. `QrRecord.createdAt` est donc renseigné à vide — la page
  * publique n'a aucune date à afficher, et `getPublicTaggoProfile` /
@@ -138,7 +147,7 @@ export class SupabaseQrRepository implements QrRepository {
       p_public_id: publicId.trim().toUpperCase(),
     })
     if (error) throw error
-    return data ? toRecord(data as SupabaseQr) : null
+    return toRecordOrNull(data)
   }
 
   async transition(id: string, to: TaggoLifecycleStatus, ownerId?: string): Promise<QrRecord | null> {
@@ -148,7 +157,7 @@ export class SupabaseQrRepository implements QrRepository {
       p_target_status: to,
     })
     if (error) throw error
-    return data ? toRecord(data as SupabaseQr) : null
+    return toRecordOrNull(data)
   }
 
   /**
@@ -252,7 +261,7 @@ export class SupabaseQrRepository implements QrRepository {
         p_status: status,
       })
       if (statusError) throw statusError
-      return transitioned ? toRecord(transitioned as SupabaseQr) : (saved ? toRecord(saved as SupabaseQr) : null)
+      return toRecordOrNull(transitioned) ?? toRecordOrNull(saved)
     }
 
     return saved ? toRecord(saved as SupabaseQr) : null
