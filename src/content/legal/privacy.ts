@@ -145,7 +145,7 @@ export const legalPrivacyDocument: ContentDocument = {
         },
         {
           kind: 'paragraph',
-          text: "Aucun outil de mesure d'audience tiers (Google Analytics, Meta Pixel ou équivalent) n'est installé sur ce site. Si un tel outil est ajouté, il sera déclaré dans la politique cookies et soumis à consentement préalable.",
+          text: "Avec votre consentement uniquement, ce site utilise Google Analytics (Google Ireland Limited) pour mesurer son audience : pages consultées, informations sur l'appareil et le navigateur, localisation approximative et identifiants stockés dans des cookies. Ces données peuvent être transférées hors de l'Union européenne, notamment aux États-Unis. Vous pouvez retirer votre accord à tout moment via « Modifier mes choix ». Aucun pixel publicitaire n'est installé.",
         },
         {
           kind: 'paragraph',
@@ -213,7 +213,7 @@ export const legalPrivacyDocument: ContentDocument = {
       blocks: [
         {
           kind: 'paragraph',
-          text: "TAGGO utilise uniquement des cookies et stockages strictement nécessaires au fonctionnement du site : session d'authentification, panier, mémorisation du choix relatif aux cookies et sécurité. Le comptage des scans n'utilise aucun cookie ni aucun stockage local. Le détail figure dans la politique cookies.",
+          text: "TAGGO utilise des cookies et stockages strictement nécessaires au fonctionnement du site (session d'authentification, panier, mémorisation du choix relatif aux cookies et sécurité) et, avec votre accord seulement, les cookies de Google Analytics. Le comptage des scans n'utilise aucun cookie ni aucun stockage local. Le détail figure dans la politique cookies.",
         },
       ],
     },

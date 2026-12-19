@@ -14,7 +14,7 @@ import {
 /**
  * Étape 10 — Consentement cookies.
  *
- * Aucun traceur n'est installé : le composant enregistre un choix utilisateur.
+ * Le composant enregistre un choix utilisateur.
  * On vérifie donc le stockage du choix, l'accessibilité du panneau et
  * l'impossibilité de désactiver les cookies strictement nécessaires.
  */
@@ -119,18 +119,11 @@ describe('CookieConsent (composant)', () => {
     expect(screen.getAllByText('Non utilisé par TAGGO à ce jour.').length).toBe(1)
   })
 
-  it('présente la mesure d’audience interne comme active mais non refusable', () => {
+  it('permet d’accepter ou de refuser la mesure d’audience', () => {
     render(<CookieConsent />)
     fireEvent.click(screen.getByRole('button', { name: 'Personnaliser' }))
 
-    const analytics = screen.getByLabelText("Mesure d’audience") as HTMLInputElement
-
-    // Une case à cocher activable prometrait un refus qui n'existe pas : le
-    // comptage des scans n'utilise ni cookie ni identifiant et n'en dépend pas.
-    expect(analytics).toBeDisabled()
-    expect(
-      screen.getByText('Actif, sans cookie ni identifiant : aucun consentement n’est requis.'),
-    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Mesure d’audience")).toBeEnabled()
   })
 
   it('affiche les cookies strictement nécessaires comme non configurables', () => {
