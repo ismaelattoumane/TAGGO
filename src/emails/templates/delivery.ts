@@ -31,9 +31,6 @@ const USE_CASES = [
   'une page de projet',
 ]
 
-const TRANSFER_NOTE =
-  "Si tu offres ton TAGGO, utilise la fonctionnalité de transfert prévue par le dashboard."
-
 /**
  * ÉTAPE 10 — Email « livraison ».
  * Déclenché uniquement après confirmation serveur de la livraison.
@@ -50,15 +47,13 @@ export function renderDeliveryEmail(data: OrderEmailData): EmailDraft {
       `<ol style="margin:0 0 16px 0;padding-left:20px;">${stepsHtml()}</ol>` +
       buttonHtml(dashboardUrl, 'Ouvrir mon dashboard') +
       paragraphHtml('Tu peux notamment utiliser ton TAGGO pour :') +
-      bulletsHtml(USE_CASES) +
-      paragraphHtml(TRANSFER_NOTE),
+      bulletsHtml(USE_CASES),
     bodyText: [
       paragraphText('Ton TAGGO vient d’être livré. 📬'),
       paragraphText('Maintenant, place à la partie la plus cool :'),
       STEPS.map((step, index) => `${index + 1}. ${step}`).join('\n'),
       buttonText(dashboardUrl, 'Dashboard'),
       `${paragraphText('Tu peux notamment utiliser ton TAGGO pour :')}\n${bulletsText(USE_CASES)}`,
-      paragraphText(TRANSFER_NOTE),
     ]
       .filter((part) => part.trim().length > 0)
       .join('\n\n'),

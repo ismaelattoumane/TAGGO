@@ -273,7 +273,7 @@ describe('FAQ', () => {
   it('expose exactement les six catégories attendues', () => {
     expect(FAQ_CATEGORIES.map((category) => category.title)).toEqual([
       'Produit',
-      'Utilisation & transfert',
+      'Utilisation',
       'Commandes & tailles',
       'Livraison & retours',
       'Dashboard',

@@ -8,7 +8,7 @@ import '../features/content/content.css'
 
 const TITLE = 'FAQ TAGGO — Questions fréquentes'
 const DESCRIPTION =
-  'Les réponses aux questions fréquentes sur le TAGGO : produit, scan, transfert, tailles, livraison, retours, dashboard, paiement et sécurité.'
+  'Les réponses aux questions fréquentes sur le TAGGO : produit, scan, tailles, livraison, retours, dashboard, paiement et sécurité.'
 
 /**
  * ÉTAPE 10 — FAQ publique (`/faq`), source de vérité dans

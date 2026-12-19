@@ -180,7 +180,7 @@ describe('Page FAQ', () => {
 
     for (const category of [
       'Produit',
-      'Utilisation & transfert',
+      'Utilisation',
       'Commandes & tailles',
       'Livraison & retours',
       'Dashboard',
