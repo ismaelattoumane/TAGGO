@@ -70,7 +70,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
   },
   {
     id: 'utilisation',
-    title: 'Utilisation & transfert',
+    title: 'Utilisation',
     items: [
       {
         id: 'utilisation-scan',
@@ -93,8 +93,8 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
         id: 'utilisation-transfert',
         question: 'Puis-je transférer mon TAGGO à quelqu’un ?',
         answer: [
-          "Oui. Le dashboard prévoit une fonctionnalité de transfert vers un autre compte TAGGO.",
-          "Les conditions exactes du transfert (disponibilité, délai, nombre de transferts) sont indiquées dans le dashboard au moment de l'opération.",
+          "Le transfert d'un TAGGO vers un autre compte n'est pas encore disponible.",
+          `Si vous souhaitez offrir votre TAGGO, écrivez à ${BUSINESS.supportEmail} : l'équipe TAGGO vous indiquera comment faire.`,
         ],
       },
       {
