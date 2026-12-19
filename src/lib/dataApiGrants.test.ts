@@ -52,6 +52,17 @@ describe('droits explicites de l’API de données', () => {
     expect(missing, `droits manquants pour : ${missing.join(', ')}`).toEqual([])
   })
 
+  it('retire à anon tout droit sur profiles et à authenticated le DELETE', () => {
+    // Dernier mot : la migration de durcissement vient après le GRANT d'origine.
+    const anonRevoke = sql.search(/revoke\s+all\s+on\s+table\s+public\.profiles\s+from\s+anon\s*;/i)
+    const authDeleteRevoke = sql.search(/revoke\s+delete\s+on\s+table\s+public\.profiles\s+from\s+authenticated\s*;/i)
+    const lastAnonGrant = sql.lastIndexOf('grant select, insert, update, delete on table public.profiles to anon')
+    const lastAuthGrant = sql.lastIndexOf('grant select, insert, update, delete on table public.profiles to authenticated')
+
+    expect(anonRevoke, 'REVOKE ALL pour anon manquant').toBeGreaterThan(lastAnonGrant)
+    expect(authDeleteRevoke, 'REVOKE DELETE pour authenticated manquant').toBeGreaterThan(lastAuthGrant)
+  })
+
   it('n’utilise jamais un GRANT global qui annulerait les REVOKE de durcissement', () => {
     expect(sql).not.toMatch(/grant\b[^;]*\bon\s+all\s+(?:tables|functions|sequences)\s+in\s+schema\s+public/i)
   })
