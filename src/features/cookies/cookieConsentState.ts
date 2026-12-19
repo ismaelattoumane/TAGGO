@@ -4,11 +4,10 @@ import type { CookieCategoryId } from '../../content/legal/cookies'
  * ÉTAPE 10 — Logique de consentement cookies (pure, testable).
  *
  * Le consentement est un simple choix booléen par catégorie optionnelle. Il
- * n'accorde et ne retire aucune donnée réellement utilisée : TAGGO n'utilise
- * aujourd'hui que des cookies strictement nécessaires et une préférence locale.
+ * `analytics` autorise le chargement de Google Analytics (`googleAnalytics.ts`).
  */
 
-export const COOKIE_CONSENT_STORAGE_KEY = 'taggo:cookie-consent'
+export const COOKIE_CONSENT_STORAGE_KEY = 'taggo:cookie-consent:v2'
 
 export type CookieConsentState = {
   necessary: true

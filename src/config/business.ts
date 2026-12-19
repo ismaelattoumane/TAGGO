@@ -192,7 +192,7 @@ export function pendingFields(): PendingFieldKey[] {
  * Date de dernière révision des documents légaux. Elle décrit la rédaction du
  * document dans ce dépôt, pas une validation juridique.
  */
-export const LEGAL_DOCUMENTS_UPDATED_AT = '2026-09-30'
+export const LEGAL_DOCUMENTS_UPDATED_AT = '2026-12-17'
 
 /**
  * Mention obligatoire : ces documents sont rédigés pour être complétés et

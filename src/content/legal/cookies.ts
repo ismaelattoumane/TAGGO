@@ -25,14 +25,15 @@ export type CookieCategory = {
 /**
  * ÉTAPE 10 (mise à jour ÉTAPE 11) — Catégories réellement utilisées par TAGGO.
  *
- * Aucun traceur tiers n'est installé : la catégorie « publicité / reciblage »
+ * Le seul traceur tiers est Google Analytics, chargé uniquement après
+ * consentement « mesure d'audience » : la catégorie « publicité / reciblage »
  * reste explicitement marquée comme inutilisée.
  *
  * ÉTAPE 11 : la catégorie « mesure d’audience » devient utilisée, mais par
  * TAGGO lui-même et sans cookie. Le comptage des scans ne peut identifier ni
  * suivre une personne (aucune IP, aucun device, aucun identifiant de visiteur),
  * il relève donc de la mesure d'audience interne exemptée de consentement.
- * Aucune donnée n'est transmise à un tiers.
+ * Ce comptage interne ne transmet aucune donnée à un tiers.
  */
 export const COOKIE_CATEGORIES: CookieCategory[] = [
   {
@@ -67,16 +68,17 @@ export const COOKIE_CATEGORIES: CookieCategory[] = [
     title: 'Mesure d’audience',
     required: false,
     inUse: true,
-    consentRequired: false,
+    consentRequired: true,
     description:
-      "TAGGO compte le nombre de scans de vos TAGGO dans votre espace propriétaire. Ce comptage est réalisé par TAGGO lui-même, sans aucun outil tiers, sans cookie, sans pixel et sans aucun outil de mesure d'audience externe. Il est exempté de consentement car il ne permet pas d'identifier, de suivre ou de profiler une personne : aucune adresse IP, aucun appareil, aucun navigateur, aucun pays, aucune adresse de provenance et aucun identifiant de visiteur ne sont conservés. Seul le TAGGO concerné et la date du scan sont enregistrés, et ces statistiques ne sont visibles que par vous, propriétaire du TAGGO.",
+      "Avec votre consentement, TAGGO utilise Google Analytics (Google) pour mesurer la fréquentation du site : des cookies sont alors déposés et des données de navigation sont transmises à Google. Sans accord, Google Analytics n'est pas chargé. Séparément, TAGGO compte le nombre de scans de vos TAGGO dans votre espace propriétaire. Ce comptage est réalisé par TAGGO lui-même, sans aucun outil tiers, sans cookie, sans pixel et sans aucun outil de mesure d'audience externe. Ce comptage interne est exempté de consentement car il ne permet pas d'identifier, de suivre ou de profiler une personne : aucune adresse IP, aucun appareil, aucun navigateur, aucun pays, aucune adresse de provenance et aucun identifiant de visiteur ne sont conservés. Seul le TAGGO concerné et la date du scan sont enregistrés, et ces statistiques ne sont visibles que par vous, propriétaire du TAGGO.",
     examples: [
+      'Cookies Google Analytics (_ga, _ga_*), uniquement après acceptation.',
       'Compteur du nombre de scans de chaque TAGGO, affiché uniquement dans votre tableau de bord.',
       'Évolution des scans sur 7, 30 ou 90 jours.',
       'Horodatage des scans récents.',
     ],
     duration:
-      'Tant que le TAGGO existe dans votre compte. Les données sont supprimées avec le TAGGO.',
+      'Cookies Google Analytics : jusqu’à 2 ans, supprimés au retrait du consentement. Scans : tant que le TAGGO existe dans votre compte.',
   },
   {
     id: 'marketing',
@@ -107,7 +109,7 @@ export const legalCookiesDocument: ContentDocument = {
   eyebrow: 'Données personnelles',
   title: 'Politique cookies',
   description:
-    'Politique cookies de TAGGO : cookies strictement nécessaires, préférences, mesure d’audience et publicité. Aucun traceur tiers n’est utilisé.',
+    'Politique cookies de TAGGO : cookies strictement nécessaires, préférences, mesure d’audience et publicité. Google Analytics uniquement avec votre accord.',
   lead: `Dernière révision : ${LEGAL_DOCUMENTS_UPDATED_AT}. ${LEGAL_REVIEW_NOTICE}`,
   blocks: [
     {
@@ -140,11 +142,12 @@ export const legalCookiesDocument: ContentDocument = {
             { term: 'Statut', description: category.inUse ? 'Utilisé par TAGGO' : 'Non utilisé par TAGGO à ce jour' },
             {
               term: 'Consentement requis',
-              description: category.consentRequired
-                ? 'Oui'
-                : category.required
-                  ? 'Non (strictement nécessaire)'
-                  : 'Non (mesure d’audience interne sans cookie ni identifiant, qui ne permet pas d’identifier une personne)',
+              description:
+                category.id === 'analytics'
+                  ? 'Oui pour Google Analytics ; non pour le comptage interne des scans (sans cookie ni identifiant)'
+                  : category.consentRequired
+                    ? 'Oui'
+                    : 'Non (strictement nécessaire)',
             },
             { term: 'Durée de conservation', description: category.duration },
           ],
@@ -168,7 +171,7 @@ export const legalCookiesDocument: ContentDocument = {
         },
         {
           kind: 'note',
-          text: "TAGGO n'utilisant aucun traceur tiers, aucun outil tiers n'est nécessaire pour vérifier les catégories actives : les informations ci-dessus reflètent l'état réel du site.",
+          text: "Le seul traceur tiers utilisé est Google Analytics, et uniquement après votre accord. Le retirer supprime ses cookies.",
         },
       ],
     },
