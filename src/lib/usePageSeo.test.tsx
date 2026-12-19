@@ -42,6 +42,20 @@ describe('usePageSeo', () => {
     expect(readRobots()).toBe('index, follow')
   })
 
+  it('garde hors index toute page d’un hôte hors production', () => {
+    const original = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...original, hostname: 'taggo-git-staging.vercel.app', origin: 'https://taggo-git-staging.vercel.app' },
+    })
+    try {
+      render(<Probe />)
+      expect(readRobots()).toBe('noindex, nofollow')
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original })
+    }
+  })
+
   it('keeps private pages out of the index', () => {
     render(<Probe canonicalPath="/checkout" noindex />)
     expect(readRobots()).toBe('noindex, nofollow')

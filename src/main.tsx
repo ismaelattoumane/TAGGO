@@ -4,6 +4,7 @@ import './index.css'
 import { AppRouter } from './app/router'
 import { AnimatedFavicon } from './components/AnimatedFavicon'
 import { readCookieConsent } from './features/cookies/cookieConsentState'
+import { shouldBlockIndexing } from './lib/productionHost'
 import { applyAnalyticsConsent } from './features/cookies/googleAnalytics'
 
 /**
@@ -15,6 +16,11 @@ function BootScreen() {
     document.getElementById('boot')?.remove()
   }, [])
   return null
+}
+
+// Filet pour les pages qui n'appellent pas usePageSeo : hors production, jamais indexé.
+if (shouldBlockIndexing(window.location.hostname)) {
+  document.querySelector('meta[name="robots"]')?.setAttribute('content', 'noindex, nofollow')
 }
 
 try {

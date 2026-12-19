@@ -1,18 +1,49 @@
+import { isProductionHost } from '../../lib/productionHost'
+
 /**
  * Google Analytics : chargé uniquement après consentement « Mesure d'audience »,
  * et uniquement sur le domaine de production (ni staging, ni Preview, ni local).
  */
 export const GA_MEASUREMENT_ID = 'G-TZE5MS3M34'
-const PRODUCTION_HOSTS = ['taggo.space', 'www.taggo.space']
 const SCRIPT_ID = 'taggo-ga'
 
 type GaWindow = Window & { dataLayer?: unknown[]; [key: `ga-disable-${string}`]: boolean }
 
-export function applyAnalyticsConsent(granted: boolean, hostname = window.location.hostname): void {
-  if (!PRODUCTION_HOSTS.includes(hostname)) return
+/**
+ * Pages où Google ne reçoit rien, même avec consentement : elles contiennent un
+ * code TAGGO, un identifiant ou des données de compte dans l'adresse.
+ */
+const EXCLUDED_PREFIXES = [
+  '/t/', '/qr/', '/activate', '/dashboard', '/login', '/register',
+  '/forgot-password', '/reset-password', '/cart', '/checkout',
+]
 
+export function isAnalyticsExcludedPath(pathname: string): boolean {
+  return EXCLUDED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`) || pathname === prefix.replace(/\/$/, ''))
+}
+
+let consentGranted = false
+
+function refreshDisableFlag(pathname: string): void {
   const target = window as unknown as GaWindow
-  target[`ga-disable-${GA_MEASUREMENT_ID}`] = !granted
+  target[`ga-disable-${GA_MEASUREMENT_ID}`] = !consentGranted || isAnalyticsExcludedPath(pathname)
+}
+
+/** À appeler à chaque navigation : bloque l'envoi sur les pages privées. */
+export function syncAnalyticsPath(pathname: string, hostname = window.location.hostname): void {
+  if (!isProductionHost(hostname)) return
+  refreshDisableFlag(pathname)
+}
+
+export function applyAnalyticsConsent(
+  granted: boolean,
+  hostname = window.location.hostname,
+  pathname = window.location.pathname,
+): void {
+  if (!isProductionHost(hostname)) return
+
+  consentGranted = granted
+  refreshDisableFlag(pathname)
 
   if (!granted) {
     removeAnalyticsCookies(hostname)
@@ -20,6 +51,7 @@ export function applyAnalyticsConsent(granted: boolean, hostname = window.locati
   }
   if (document.getElementById(SCRIPT_ID)) return
 
+  const target = window as unknown as GaWindow
   const dataLayer = (target.dataLayer ??= [])
   // gtag.js attend l'objet `arguments` lui-même, pas un tableau.
   const gtag: (...args: unknown[]) => void = function () {

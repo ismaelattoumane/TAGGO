@@ -1,4 +1,6 @@
-import { createBrowserRouter, RouterProvider } from 'react-router-dom'
+import { useEffect } from 'react'
+import { createBrowserRouter, RouterProvider, useLocation } from 'react-router-dom'
+import { syncAnalyticsPath } from '../features/cookies/googleAnalytics'
 import App from '../App'
 import { ProtectedRoute } from '../components/ProtectedRoute'
 import { CreateQrPage } from '../pages/CreateQrPage'
@@ -39,10 +41,16 @@ function GuestRoute({ children }: { children: React.ReactNode }) {
   return user ? <Navigate to="/dashboard" replace /> : <>{children}</>
 }
 
+function RootWithAnalyticsGuard() {
+  const { pathname } = useLocation()
+  useEffect(() => syncAnalyticsPath(pathname), [pathname])
+  return <App />
+}
+
 const router = createBrowserRouter([
   {
     path: '/',
-    element: <App />,
+    element: <RootWithAnalyticsGuard />,
     children: [
       { index: true, element: <LandingPage /> },
       { path: 'login', element: <GuestRoute><LoginPage /></GuestRoute> },

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { shouldBlockIndexing } from './productionHost'
 
 /**
  * TAGGO page metadata (title, description, canonical, robots, Open Graph,
@@ -75,7 +76,9 @@ export function usePageSeo({
 
     const robotsMeta = upsertMeta('meta[name="robots"]', 'name', 'robots')
     const previousRobots = robotsMeta.content
-    robotsMeta.content = noindex ? DEFAULT_ROBOTS : 'index, follow'
+    // Staging et Previews ne sont jamais indexables, quelle que soit la page.
+    const blocked = noindex || shouldBlockIndexing(window.location.hostname)
+    robotsMeta.content = blocked ? DEFAULT_ROBOTS : 'index, follow'
 
     let canonical: HTMLLinkElement | null = null
     /** Vrai si le <link> a été créé par ce hook (et doit donc être supprimé au démontage). */

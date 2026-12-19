@@ -29,3 +29,19 @@ describe('Google Analytics soumis au consentement', () => {
     expect(document.querySelectorAll('#taggo-ga')).toHaveLength(1)
   })
 })
+
+import { isAnalyticsExcludedPath } from './googleAnalytics'
+
+describe('pages exclues de Google Analytics', () => {
+  it('exclut les pages avec code TAGGO, compte ou paiement', () => {
+    for (const path of ['/t/TGG-TV8D7MG', '/activate/TGG-TV8D7MG', '/dashboard', '/dashboard/qr/abc', '/qr/TGG-1', '/login', '/cart', '/checkout']) {
+      expect(isAnalyticsExcludedPath(path), path).toBe(true)
+    }
+  })
+
+  it('laisse mesurer les pages publiques', () => {
+    for (const path of ['/', '/shop', '/shop/tshirt-taggo', '/faq', '/legal/privacy', '/about']) {
+      expect(isAnalyticsExcludedPath(path), path).toBe(false)
+    }
+  })
+})
