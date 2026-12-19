@@ -9,6 +9,7 @@ import {
   writeCookieConsent,
   type CookieConsentState,
 } from './cookieConsentState'
+import { applyAnalyticsConsent } from './googleAnalytics'
 import './CookieConsent.css'
 
 function getLocalStorage(): Storage | null {
@@ -34,8 +35,7 @@ export type CookieConsentProps = {
  * - chaque case à cocher a une étiquette liée et une description ;
  * - les boutons ont des libellés explicites.
  *
- * Aucun traceur n'est installé par ce composant : il ne fait qu'enregistrer un
- * choix utilisateur.
+ * Le choix « Mesure d’audience » charge ou désactive Google Analytics.
  */
 export function CookieConsent({ initialState }: CookieConsentProps) {
   const storage = getLocalStorage()
@@ -92,6 +92,7 @@ export function CookieConsent({ initialState }: CookieConsentProps) {
   function persist(next: CookieConsentState) {
     writeCookieConsent(storage, next)
     setState(next)
+    applyAnalyticsConsent(next.analytics)
   }
 
   function openCustomize() {
@@ -149,10 +150,7 @@ export function CookieConsent({ initialState }: CookieConsentProps) {
                         className="taggo-cookie__checkbox"
                         type="checkbox"
                         checked={draft[category.id] ?? false}
-                        // Une case cochable promet un refus possible. La mesure
-                        // d'audience interne de TAGGO n'utilise ni cookie ni
-                        // identifiant : elle est active mais non refusable, et
-                        // doit donc être présentée comme telle.
+                        // Une case cochable promet un refus possible.
                         disabled={!category.inUse || !category.consentRequired}
                         aria-describedby={descriptionId}
                         onChange={(event) => toggleDraft(category.id, event.target.checked)}
@@ -216,9 +214,9 @@ export function CookieConsent({ initialState }: CookieConsentProps) {
           <div className="taggo-cookie__panel">
             <h2 className="taggo-cookie__title">Cookies et vie privée</h2>
             <p className="taggo-cookie__text">
-              TAGGO utilise uniquement des cookies strictement nécessaires au fonctionnement du site.
-              Aucun outil de mesure d’audience ni traceur publicitaire n’est utilisé. Vous pouvez
-              tout de même personnaliser vos choix.
+              TAGGO utilise des cookies nécessaires au fonctionnement du site. Avec votre accord, nous
+              utilisons aussi Google Analytics pour mesurer l’audience. Aucun traceur publicitaire
+              n’est utilisé.
             </p>
 
             <div className="taggo-cookie__actions">

@@ -257,7 +257,7 @@ describe('Documents légaux', () => {
     expect(screen.getAllByText('Non utilisé par TAGGO à ce jour').length).toBe(1)
   })
 
-  it('documente la mesure d’audience interne et son absence de traçage', async () => {
+  it('documente la mesure d’audience : comptage interne et Google Analytics sous consentement', async () => {
     renderPage('/legal/cookies', <LegalCookiesPage />)
     await screen.findByRole('heading', { level: 1 })
 
@@ -266,11 +266,12 @@ describe('Documents légaux', () => {
 
     expect(section?.textContent).toMatch(/Utilisé par TAGGO/)
     expect(section?.textContent).toMatch(/sans cookie/i)
-    // Aucune promesse de refus : la mesure d'audience interne n'en dépend pas.
+    // Google Analytics est déclaré, et le comptage interne reste exempté.
     expect(section?.textContent).toMatch(
-      /Non \(mesure d’audience interne sans cookie ni identifiant, qui ne permet pas d’identifier une personne\)/,
+      /Oui pour Google Analytics ; non pour le comptage interne des scans/,
     )
-    expect(screen.queryByText(/Google Analytics|Meta Pixel/i)).not.toBeInTheDocument()
+    expect(section?.textContent).toMatch(/Google Analytics/)
+    expect(screen.queryByText(/Meta Pixel/i)).not.toBeInTheDocument()
   })
 })
 
