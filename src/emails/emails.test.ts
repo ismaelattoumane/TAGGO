@@ -155,7 +155,8 @@ describe('confirmation de commande', () => {
     expect(email.text).toContain('T-shirt TAGGO')
     expect(email.text).toContain('Récapitulatif :')
     expect(email.text).toContain('choisir la destination de ton QR code')
-    expect(email.text).toContain('transférer ton TAGGO')
+    // Le transfert de propriété n'existe pas encore : aucun e-mail ne doit le promettre.
+    expect(email.text).not.toMatch(/transf[eé]r/i)
     expect(email.text).toContain('https://taggo.example/dashboard')
   })
 })
@@ -198,7 +199,7 @@ describe('livraison', () => {
   it('guide le client depuis l’ouverture du colis', () => {
     expect(email.subject).toContain('TAGGO est là')
     expect(email.text).toContain('Scanne le QR code')
-    expect(email.text).toMatch(/fonctionnalité de transfert/)
+    expect(email.text).not.toMatch(/transf[eé]r/i)
     expect(email.text).toContain('1. Ouvre ton colis.')
   })
 })

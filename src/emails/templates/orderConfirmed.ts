@@ -17,7 +17,6 @@ import { orderLinesHtml, orderLinesText, type EmailDraft } from './lineItems.js'
 const NEXT_STEPS = [
   'choisir la destination de ton QR code',
   'consulter les fonctionnalités disponibles dans ton dashboard',
-  'transférer ton TAGGO si tu souhaites le transmettre',
 ]
 
 const INTRO =

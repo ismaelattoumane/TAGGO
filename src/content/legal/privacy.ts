@@ -45,7 +45,7 @@ export const legalPrivacyDocument: ContentDocument = {
             'Données de commande : référence de commande, produits et variantes sélectionnés, quantités, montants et devise, statut de la commande.',
             'Données de livraison : nom, prénom, adresse postale, code postal, ville, pays et, le cas échéant, numéro de téléphone renseignés par vous pour l’expédition.',
             'Données liées au TAGGO : identifiant unique du TAGGO (QR), contenu du profil public, liens ajoutés, dates de publication et de modification.',
-            'Données liées au dashboard : historique des modifications effectuées depuis l’espace personnel, informations d’activation et de transfert d’un TAGGO.',
+            'Données liées au dashboard : historique des modifications effectuées depuis l’espace personnel, informations d’activation d’un TAGGO.',
             'Données techniques : adresse IP, type de navigateur et pages consultées, uniquement lorsqu’elles sont nécessaires à la sécurité et au bon fonctionnement du service.',
           ],
         },
@@ -64,7 +64,7 @@ export const legalPrivacyDocument: ContentDocument = {
           items: [
             'Créer et gérer votre compte TAGGO et authentifier vos connexions.',
             'Traiter vos commandes : préparation, paiement, expédition, livraison, retours et remboursement.',
-            'Fournir et administrer les fonctionnalités associées à votre TAGGO : page publique, liens, QR code, dashboard, transfert.',
+            'Fournir et administrer les fonctionnalités associées à votre TAGGO : page publique, liens, QR code, dashboard.',
             'Envoyer les emails transactionnels liés à votre commande et à votre compte.',
             'Assurer la sécurité du service, prévenir la fraude et détecter les usages anormaux.',
             'Répondre à vos demandes et traiter les réclamations.',
