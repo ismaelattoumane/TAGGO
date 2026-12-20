@@ -1,26 +1,24 @@
-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
-import { json } from '../_lib/http.js'
+import { isRenewalConfigured, isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
+import { json, resolveAppUrl } from '../_lib/http.js'
 import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
-import { requestTaggoRenewal, type SubscriptionFailureReason } from '../_lib/subscriptionServer.js'
+import { createStripeGateway } from '../_lib/stripeGateway.js'
+import { startTaggoRenewal, type SubscriptionFailureReason } from '../_lib/subscriptionServer.js'
 import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
- * ÉTAPE 12 — POST /api/subscriptions/renew?qr_id=…&auto_renew=…
+ * POST /api/subscriptions/renew?qr_id=…
  *
- * Renouvellement MANUEL d'un TAGGO expiré.
+ * Démarre le paiement du renouvellement annuel d'un TAGGO : renvoie l'adresse
+ * d'une page de paiement Stripe.
  *
- * CE QUE CETTE ROUTE NE FAIT PAS — et c'est l'essentiel :
+ * CE QUE CETTE ROUTE NE FAIT PAS :
  *   - elle ne déclare JAMAIS un paiement réussi ;
- *   - elle ne modifie aucun statut côté serveur ;
+ *   - elle ne modifie aucun statut ;
  *   - elle ne prolonge AUCUNE date.
  *
- * Elle ne peut rien de tout cela : le renouvellement réel passe par une session
- * Stripe payée, confirmée par webhook signé. Ce qui n'existe pas encore, c'est le
- * tarif. Tant que TAGGO n'a pas décidé de prix annuel, la route répond
- * `renewal_unavailable` et ne crée aucune commande.
- *
- * `auto_renew=true|false` est traité comme une INTENTION distincte : c'est une
- * préférence enregistrée, jamais un paiement.
+ * La période n'est prolongée que par le webhook Stripe signé, une fois le
+ * paiement confirmé. Le montant vient du Price Stripe configuré côté serveur ;
+ * le navigateur n'envoie qu'un `qr_id`.
  */
 
 const STATUS_BY_FAILURE: Record<SubscriptionFailureReason, number> = {
@@ -55,9 +53,20 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
     })
   }
 
+  // Sans Price Stripe configuré, aucune session n'est créée.
+  if (!isRenewalConfigured(env)) {
+    return json(STATUS_BY_FAILURE.renewal_unavailable, {
+      ok: false,
+      code: 'renewal_unavailable',
+      message: FAILURE_MESSAGE.renewal_unavailable,
+    })
+  }
+
   let supabase
+  let stripe
   try {
     supabase = createServerSupabase(env)
+    stripe = createStripeGateway(env.stripeSecretKey as string)
   } catch {
     return json(STATUS_BY_FAILURE.subscription_unavailable, {
       ok: false,
@@ -77,15 +86,13 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
   }
 
   const qrId = typeof req.query?.qr_id === 'string' ? req.query.qr_id.trim() : ''
-  const outcome = await requestTaggoRenewal(supabase, { qrId, ownerId: user.id })
+  const outcome = await startTaggoRenewal(
+    { client: supabase, stripe, priceId: env.stripeRenewalPriceId, appUrl: resolveAppUrl(req, env.appUrl) },
+    { qrId, ownerId: user.id },
+  )
 
   if (outcome.ok) {
-    return json(200, {
-      ok: true,
-      taggoId: outcome.taggoId,
-      startsAt: outcome.startsAt,
-      endsAt: outcome.endsAt,
-    })
+    return json(200, { ok: true, checkoutUrl: outcome.checkoutUrl })
   }
 
   const failed = outcome as { ok: false; reason: keyof typeof STATUS_BY_FAILURE }

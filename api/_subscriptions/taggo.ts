@@ -1,9 +1,8 @@
-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
+import { isRenewalConfigured, isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
 import { json } from '../_lib/http.js'
 import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
 import {
   getTaggoSubscriptionState,
-  RENEWAL_PRICE_CONFIGURED,
   type SubscriptionFailureReason,
 } from '../_lib/subscriptionServer.js'
 import type { ApiRequest, ApiResponse } from '../_lib/types.js'
@@ -81,7 +80,7 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
   const result = await getTaggoSubscriptionState(supabase, {
     qrId,
     ownerId: user.id,
-    renewalAvailable: RENEWAL_PRICE_CONFIGURED,
+    renewalAvailable: isRenewalConfigured(env),
   })
 
   if (result.ok) {

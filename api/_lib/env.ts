@@ -11,6 +11,12 @@
 export type ServerEnv = {
   stripeSecretKey: string | undefined
   stripeWebhookSecret: string | undefined
+  /**
+   * Identifiant du Price Stripe du renouvellement annuel (`price_…`). Ce n'est
+   * pas un secret. Le MONTANT n'est jamais écrit dans le code : il est lu chez
+   * Stripe à la création de chaque session.
+   */
+  stripeRenewalPriceId: string | undefined
   supabaseUrl: string | undefined
   supabaseServiceRoleKey: string | undefined
   supabaseAnonKey: string | undefined
@@ -34,6 +40,7 @@ export function readServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEn
   return {
     stripeSecretKey: source.STRIPE_SECRET_KEY,
     stripeWebhookSecret: source.STRIPE_WEBHOOK_SECRET,
+    stripeRenewalPriceId: source.STRIPE_RENEWAL_PRICE_ID?.trim() || undefined,
     supabaseUrl: source.SUPABASE_URL ?? source.VITE_SUPABASE_URL,
     supabaseServiceRoleKey: source.SUPABASE_SERVICE_ROLE_KEY,
     supabaseAnonKey: source.SUPABASE_ANON_KEY ?? source.VITE_SUPABASE_ANON_KEY,
@@ -47,6 +54,11 @@ export function readServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEn
 /** Clé Stripe présente ET utilisable (mode test uniquement tant qu'on est en étape 9). */
 export function isStripeConfigured(env: ServerEnv): boolean {
   return Boolean(env.stripeSecretKey && env.stripeWebhookSecret)
+}
+
+/** Renouvellement payant disponible : Stripe configuré ET Price ID présent et bien formé. */
+export function isRenewalConfigured(env: ServerEnv): boolean {
+  return isStripeConfigured(env) && /^price_[A-Za-z0-9]+$/.test(env.stripeRenewalPriceId ?? '')
 }
 
 export function isServerDatabaseConfigured(env: ServerEnv): boolean {

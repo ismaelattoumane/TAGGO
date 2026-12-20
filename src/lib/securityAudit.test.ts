@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { RENEWAL_PRICE_CONFIGURED } from '../../api/_lib/subscriptionServer'
 import { EMAIL_TYPES } from '../emails'
 
 /**
@@ -620,9 +619,6 @@ describe('audit de sécurité — abonnements TAGGO', () => {
       expect(source, `${relative(root, file)} : Price ID`).not.toMatch(/\bprice_[A-Za-z0-9]{10,}/)
       expect(source, `${relative(root, file)} : Product ID`).not.toMatch(/\bprod_[A-Za-z0-9]{10,}/)
     }
-
-    // Le tarif de renouvellement n'est pas configuré : le drapeau est faux.
-    expect(RENEWAL_PRICE_CONFIGURED).toBe(false)
   })
 
   it('ne déclare aucun montant en dur dans l’interface', () => {

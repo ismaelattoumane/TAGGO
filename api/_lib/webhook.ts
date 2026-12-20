@@ -1,5 +1,5 @@
 import { isUuid } from './catalogTypes.js'
-import type { StripeCheckoutSessionLike, StripeEvent } from './types.js'
+import { RENEWAL_SESSION_KIND, type StripeCheckoutSessionLike, type StripeEvent } from './types.js'
 
 /**
  * ÉTAPE 9 — Traitement du webhook Stripe (serveur uniquement).
@@ -35,6 +35,20 @@ export type OrderForPayment = {
   taggoQuantity: number
 }
 
+export type RenewalApplication = {
+  qrId: string
+  ownerId: string
+  sessionId: string
+  paymentIntentId: string | null
+  priceId: string
+  amountCents: number
+  currency: string
+}
+
+export type RenewalApplyResult =
+  | { ok: true; alreadyApplied: boolean }
+  | { ok: false; reason: string }
+
 export type WebhookDeps = {
   /** Insertion atomique ; retourne true pour un nouvel événement ou une reprise autorisée. */
   beginEvent(eventId: string, eventType: string, orderId: string | null): Promise<boolean>
@@ -50,6 +64,8 @@ export type WebhookDeps = {
   }): Promise<void>
   /** Réservation + assignation des TAGGO (idempotent côté SQL). */
   reserveTaggos(orderId: string, quantity: number): Promise<void>
+  /** Renouvellement annuel payé : prolonge la période (atomique et idempotent côté SQL). */
+  applyRenewal?(input: RenewalApplication): Promise<RenewalApplyResult>
 }
 
 export function stripeWebhookHttpStatus(status: StripeEventStatus): number {
@@ -75,6 +91,11 @@ export async function processStripeEvent(
   }
 
   const session = event.data.object as unknown as StripeCheckoutSessionLike
+
+  if (session.metadata?.kind === RENEWAL_SESSION_KIND) {
+    return processRenewalEvent(deps, event, session)
+  }
+
   const orderId = session.metadata?.order_id ?? null
   const validOrderId = orderId && isUuid(orderId) ? orderId : null
 
@@ -168,4 +189,81 @@ async function handleCheckoutSession(
 
   await deps.finishEvent(event.id, 'processed', null)
   return { status: 'processed', orderId, paid: true }
+}
+
+/**
+ * Paiement du renouvellement annuel d'un TAGGO.
+ *
+ * Les métadonnées de la session sont signées par Stripe : elles viennent de la
+ * création de la session côté serveur. Montant, devise, propriétaire et TAGGO
+ * sont revérifiés ; la prolongation elle-même est faite par une fonction SQL
+ * atomique et idempotente (une session ne prolonge qu'une fois).
+ */
+async function processRenewalEvent(
+  deps: WebhookDeps,
+  event: StripeEvent,
+  session: StripeCheckoutSessionLike,
+): Promise<WebhookOutcome> {
+  const firstTime = await deps.beginEvent(event.id, event.type, null)
+  if (!firstTime) {
+    return { status: 'ignored', paid: false, detail: 'duplicate_event' }
+  }
+
+  try {
+    if (session.payment_status !== 'paid') {
+      await deps.finishEvent(event.id, 'ignored', 'payment_not_completed')
+      return { status: 'ignored', paid: false, detail: 'payment_not_completed' }
+    }
+
+    const metadata = session.metadata ?? {}
+    const qrId = metadata.qr_id ?? ''
+    const ownerId = metadata.owner_id ?? ''
+    const priceId = metadata.price_id ?? ''
+    const expected = Number(metadata.expected_amount_cents)
+
+    if (
+      !isUuid(qrId) ||
+      !isUuid(ownerId) ||
+      !/^price_[A-Za-z0-9]+$/.test(priceId) ||
+      !Number.isInteger(expected) ||
+      expected <= 0
+    ) {
+      await deps.finishEvent(event.id, 'rejected', 'invalid_renewal_metadata')
+      return { status: 'rejected', paid: false, detail: 'invalid_renewal_metadata' }
+    }
+
+    if (typeof session.amount_total !== 'number' || session.amount_total !== expected) {
+      await deps.finishEvent(event.id, 'rejected', 'amount_mismatch')
+      return { status: 'rejected', paid: false, detail: 'amount_mismatch' }
+    }
+
+    if ((session.currency ?? '').toUpperCase() !== 'EUR') {
+      await deps.finishEvent(event.id, 'rejected', 'currency_mismatch')
+      return { status: 'rejected', paid: false, detail: 'currency_mismatch' }
+    }
+
+    // Sans application possible, l'événement reste réessayable côté Stripe.
+    if (!deps.applyRenewal) throw new Error('renewal_handler_missing')
+
+    const result = await deps.applyRenewal({
+      qrId,
+      ownerId,
+      sessionId: session.id,
+      paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
+      priceId,
+      amountCents: expected,
+      currency: 'EUR',
+    })
+
+    if (!result.ok) {
+      await deps.finishEvent(event.id, 'rejected', result.reason)
+      return { status: 'rejected', paid: false, detail: result.reason }
+    }
+
+    await deps.finishEvent(event.id, 'processed', result.alreadyApplied ? 'renewal_already_applied' : null)
+    return { status: 'processed', paid: false }
+  } catch {
+    await deps.finishEvent(event.id, 'failed', 'unexpected_error')
+    return { status: 'failed', paid: false, detail: 'unexpected_error' }
+  }
 }

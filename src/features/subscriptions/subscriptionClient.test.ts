@@ -147,16 +147,24 @@ describe('lecture de l’abonnement', () => {
 
 describe('renouvellement manuel', () => {
   it('n’envoie qu’une demande, sans montant ni durée', async () => {
-    vi.mocked(fetch).mockResolvedValue(jsonResponse({ ok: true }))
+    vi.mocked(fetch).mockResolvedValue(
+      jsonResponse({ ok: true, checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_unit' }),
+    )
 
     const result = await requestTaggoRenewal(QR_ID)
 
-    expect(result).toEqual({ ok: true })
+    expect(result).toEqual({ ok: true, checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_unit' })
     const [url, init] = vi.mocked(fetch).mock.calls[0]
     expect(url).toBe(`/api/subscriptions/renew?qr_id=${QR_ID}`)
     expect(init?.method).toBe('POST')
     // Ni corps, ni prix, ni période : le serveur décide de tout.
     expect(init?.body).toBeUndefined()
+  })
+
+  it('refuse toute adresse de paiement qui n’est pas une page Stripe', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ ok: true, checkoutUrl: 'https://pirate.example/pay' }))
+
+    await expect(requestTaggoRenewal(QR_ID)).resolves.toEqual({ ok: false, reason: 'subscription_unavailable' })
   })
 
   it('remonte « renouvellement indisponible » sans créer de commande', async () => {
