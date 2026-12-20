@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isUuid } from './catalogTypes.js'
+import type { StripeGateway } from './types.js'
 
 /**
  * ÉTAPE 12 — Accès serveur aux abonnements TAGGO.
@@ -48,7 +49,7 @@ export type TaggoSubscriptionState = {
   /** `true` quand la période se termine dans moins de `EXPIRING_SOON_DAYS`. */
   expiringSoon: boolean
   /**
-   * `false` tant que TAGGO n'a pas configuré de tarif de renouvellement.
+   * `false` tant que le Price Stripe du renouvellement n'est pas configuré.
    * Le client affiche alors « indisponible » plutôt qu'un montant inventé.
    */
   renewalAvailable: boolean
@@ -67,7 +68,7 @@ export type SubscriptionReadResult =
   | { ok: false; reason: SubscriptionFailureReason }
 
 export type RenewOutcome =
-  | { ok: true; taggoId: string; startsAt: string; endsAt: string }
+  | { ok: true; checkoutUrl: string }
   | { ok: false; reason: SubscriptionFailureReason }
 
 type RpcResult<T> = { data: T | null; error: { message: string } | null }
@@ -174,46 +175,92 @@ export async function getTaggoSubscriptionState(
 }
 
 /**
- * Le tarif de renouvellement est-il configuré ?
- *
- * VALEUR FORCEE A `false`. TAGGO n'a pas arrêté de prix de renouvellement, et
- * aucun Price ID Stripe n'existe dans ce projet. Inventer un montant, une
- * fréquence ou un identifiant de prix serait fabriquer une décision
- * commerciale.
- *
- * Tant que ce drapeau est à `false` :
- *   - le tableau de bord affiche « renouvellement indisponible » ;
- *   - `POST /api/subscriptions/renew` refuse en `renewal_unavailable` ;
- *   - aucune session de paiement n'est créée, donc aucune fausse commande.
- *
- * Pour l'activer, TAGGO devra : fixer le tarif annuel, créer le Price ID dans
- * Stripe (mode test), puis brancher une session `mode: 'subscription'` et
- * l'événement de webhook correspondant. Voir docs/subscriptions.md § À DÉCIDER.
+ * Un renouvellement a-t-il lieu d'être ? Oui pour une période terminée, ou qui
+ * se termine dans moins de `EXPIRING_SOON_DAYS` jours. Avant, il n'y a rien à
+ * payer. Un TAGGO sans période n'est pas renouvelable : il n'a jamais été vendu.
  */
-export const RENEWAL_PRICE_CONFIGURED = false
+export function isRenewalDue(state: TaggoSubscriptionState): boolean {
+  return (
+    state.managed &&
+    (state.status === 'expired' || (state.status === 'active' && state.expiringSoon))
+  )
+}
 
 /**
- * Demande de renouvellement manuel.
+ * Démarre le paiement du renouvellement annuel.
  *
- * CE QUE CETTE FONCTION NE FAIT PAS, délibérément :
- *   - elle ne crée pas de session Stripe (aucun prix n'est configuré) ;
- *   - elle ne modifie aucun statut ;
- *   - elle ne prolonge aucune date.
- *
- * Elle refuse systématiquement tant que le tarif n'est pas décidé. Aucun
- * montant n'est retourné, aucun statut n'est touché : la seule réponse possible
- * est `renewal_unavailable`. Une « commande » créée ici serait une fausse
- * commande.
+ * Cette fonction ne prolonge RIEN : elle crée une session Stripe. La période est
+ * prolongée plus tard, par le webhook signé, une fois le paiement confirmé.
  */
-export async function requestTaggoRenewal(
-  _client: SupabaseClient,
+export async function startTaggoRenewal(
+  deps: {
+    client: SupabaseClient
+    stripe: Pick<StripeGateway, 'createRenewalCheckoutSession'>
+    priceId: string | undefined
+    appUrl: string
+  },
   input: { qrId: string; ownerId: string },
 ): Promise<RenewOutcome> {
   if (!isUuid(input.qrId) || !isUuid(input.ownerId)) {
     return { ok: false, reason: 'invalid_request' }
   }
+  if (!deps.priceId) return { ok: false, reason: 'renewal_unavailable' }
 
-  return { ok: false, reason: 'renewal_unavailable' }
+  const read = await getTaggoSubscriptionState(deps.client, {
+    qrId: input.qrId,
+    ownerId: input.ownerId,
+    renewalAvailable: true,
+  })
+  if (!read.ok) return { ok: false, reason: read.reason }
+  if (!isRenewalDue(read.state)) return { ok: false, reason: 'no_valid_subscription' }
+
+  const base = deps.appUrl.replace(/\/+$/, '')
+  try {
+    const session = await deps.stripe.createRenewalCheckoutSession({
+      priceId: deps.priceId,
+      qrId: input.qrId,
+      ownerId: input.ownerId,
+      successUrl: `${base}/dashboard/qr/${input.qrId}?renewal=success`,
+      cancelUrl: `${base}/dashboard/qr/${input.qrId}?renewal=cancelled`,
+    })
+    return { ok: true, checkoutUrl: session.url }
+  } catch (error) {
+    console.error('[subscriptions] échec de création de la session de renouvellement', {
+      message: error instanceof Error ? error.message : 'unknown',
+    })
+    return { ok: false, reason: 'subscription_unavailable' }
+  }
+}
+
+/** Applique un renouvellement PAYÉ (appelé uniquement par le webhook signé). */
+export async function applyPaidRenewal(
+  client: SupabaseClient,
+  input: {
+    qrId: string
+    ownerId: string
+    sessionId: string
+    paymentIntentId: string | null
+    priceId: string
+    amountCents: number
+    currency: string
+  },
+): Promise<{ ok: true; alreadyApplied: boolean } | { ok: false; reason: string }> {
+  const result = (await client.rpc('apply_paid_taggo_renewal', {
+    p_qr_id: input.qrId,
+    p_owner_id: input.ownerId,
+    p_session_id: input.sessionId,
+    p_payment_intent_id: input.paymentIntentId,
+    p_price_id: input.priceId,
+    p_amount_cents: input.amountCents,
+    p_currency: input.currency,
+  })) as RpcResult<Record<string, unknown>>
+
+  // Une erreur technique est relancée : Stripe réessaiera plus tard.
+  if (result.error) throw new Error('renewal_rpc_failed')
+
+  const row = result.data ?? {}
+  if (row.ok === true) return { ok: true, alreadyApplied: row.already_applied === true }
+  return { ok: false, reason: typeof row.reason === 'string' ? row.reason : 'renewal_rejected' }
 }
 
 /**

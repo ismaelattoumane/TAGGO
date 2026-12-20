@@ -707,3 +707,19 @@ maintenant cette famille d'erreur.*
 
 - `src/features/qr/localSubscriptionStore.ts` (démo locale : mêmes règles de
   visibilité et de durée calendaire que la base, sans abonnement ni paiement)
+
+
+## Renouvellement annuel payant (paiement unique Stripe)
+
+- **Configuration** : variable `STRIPE_RENEWAL_PRICE_ID` (identifiant `price_…` d'un Price Stripe
+  *one-time*, en euros). Sans elle, `renewalAvailable` reste `false` et la route répond
+  `renewal_unavailable`. Le montant est lu chez Stripe à chaque session ; il n'est jamais dans le code.
+- **Quand** : période terminée, ou se terminant dans moins de 30 jours.
+- **Anticipé** : la nouvelle année s'ajoute à la fin de la période en cours (aucun jour perdu).
+- **Flux** : `POST /api/subscriptions/renew` crée la session Stripe (métadonnées `kind=subscription_renewal`,
+  `qr_id`, `owner_id`, `price_id`, `expected_amount_cents`) → paiement → webhook signé →
+  `apply_paid_taggo_renewal` (atomique, idempotente par session) → période prolongée, page rouverte
+  si le TAGGO était `expired` (un TAGGO suspendu à la main n'est pas rouvert).
+- **Traçabilité** : table `subscription_renewals` (service_role uniquement), une ligne par session payée.
+- **Hors périmètre** : le renouvellement automatique n'est pas branché (aucun débit sans action du client) ;
+  la case correspondante est retirée du tableau de bord.

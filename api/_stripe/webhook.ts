@@ -3,6 +3,7 @@ import { getHeader, json, readRawBody } from '../_lib/http.js'
 import { failure } from '../_lib/errors.js'
 import { createServerSupabase } from '../_lib/supabaseAdmin.js'
 import { createStripeGateway } from '../_lib/stripeGateway.js'
+import { applyPaidRenewal } from '../_lib/subscriptionServer.js'
 import { beginStripeEvent, finishStripeEvent, findOrderForPayment, markOrderPaid, reserveTaggos } from '../_lib/orderServer.js'
 import { processStripeEvent, stripeWebhookHttpStatus } from '../_lib/webhook.js'
 import { dispatchTransactionalEmail } from '../_lib/emailDispatch.js'
@@ -60,6 +61,7 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
         findOrder: (orderId) => findOrderForPayment(supabase, orderId),
         markOrderPaid: (input) => markOrderPaid(supabase, input),
         reserveTaggos: (orderId, quantity) => reserveTaggos(supabase, orderId, quantity),
+        applyRenewal: (input) => applyPaidRenewal(supabase, input),
       },
       event,
     )

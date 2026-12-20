@@ -61,7 +61,7 @@ describe('état de chargement', () => {
 })
 
 describe('TAGGO actif', () => {
-  it('affiche statut, dates et état du renouvellement automatique', async () => {
+  it('affiche statut et dates, sans option de renouvellement automatique', async () => {
     fetchTaggoSubscription.mockResolvedValue({ ok: true, state: state() })
 
     renderPanel()
@@ -69,23 +69,17 @@ describe('TAGGO actif', () => {
     expect(await screen.findByText('Actif')).toBeInTheDocument()
     expect(screen.getByText('1 octobre 2025')).toBeInTheDocument()
     expect(screen.getByText('1 octobre 2026')).toBeInTheDocument()
-    expect(screen.getByText('Désactivé')).toBeInTheDocument()
+    expect(screen.queryByText('Renouvellement automatique')).not.toBeInTheDocument()
     expect(screen.getByText('Première année incluse')).toBeInTheDocument()
   })
 
-  it('propose la préférence de renouvellement automatique', async () => {
+  it('ne propose plus de renouvellement automatique : aucun débit n’est branché', async () => {
     fetchTaggoSubscription.mockResolvedValue({ ok: true, state: state() })
 
     renderPanel()
     await screen.findByText('Actif')
 
-    const checkbox = screen.getByLabelText('Renouveler automatiquement chaque année')
-    expect(checkbox).not.toBeChecked()
-
-    setTaggoAutoRenew.mockResolvedValue({ ok: true })
-    fireEvent.click(checkbox)
-
-    await waitFor(() => expect(setTaggoAutoRenew).toHaveBeenCalledWith(QR_ID, true))
+    expect(screen.queryByLabelText('Renouveler automatiquement chaque année')).not.toBeInTheDocument()
   })
 
   it('n’affiche aucun prix, même quand le renouvellement est indisponible', async () => {
@@ -108,6 +102,31 @@ describe('TAGGO qui expire bientôt', () => {
   })
 })
 
+describe('Renouvellement anticipé', () => {
+  it('propose de renouveler dans les 30 derniers jours, sans perdre de jour', async () => {
+    fetchTaggoSubscription.mockResolvedValue({
+      ok: true,
+      state: state({ expiringSoon: true, renewalAvailable: true }),
+    })
+
+    renderPanel()
+
+    expect(await screen.findByRole('button', { name: 'Renouveler' })).toBeEnabled()
+    expect(screen.getByText(/aucun jour n’est perdu/)).toBeInTheDocument()
+  })
+
+  it('ne propose pas de renouveler une période encore loin de son terme', async () => {
+    fetchTaggoSubscription.mockResolvedValue({
+      ok: true,
+      state: state({ expiringSoon: false, renewalAvailable: true }),
+    })
+
+    renderPanel()
+
+    expect(await screen.findByRole('button', { name: 'Renouveler' })).toBeDisabled()
+  })
+})
+
 describe('TAGGO expiré', () => {
   it('affiche « Expiré » et explique que la page publique est suspendue', async () => {
     fetchTaggoSubscription.mockResolvedValue({
@@ -121,7 +140,7 @@ describe('TAGGO expiré', () => {
     expect(
       screen.getByText(/Sa page publique est suspendue et ne redirige plus vers sa destination/),
     ).toBeInTheDocument()
-    expect(screen.getByText(/Un renouvellement doit être confirmé/)).toBeInTheDocument()
+    expect(screen.getByText(/Renouvelez-le pour le réactiver/)).toBeInTheDocument()
   })
 
   it('active le bouton de renouvellement', async () => {
@@ -138,7 +157,7 @@ describe('TAGGO expiré', () => {
     expect(button).toBeDisabled()
   })
 
-  it('affiche « prix non défini » plutôt qu’un montant', async () => {
+  it('explique que le renouvellement est indisponible plutôt que d’afficher un montant', async () => {
     fetchTaggoSubscription.mockResolvedValue({
       ok: true,
       state: state({ status: 'expired', lifecycleStatus: 'expired' }),
@@ -146,7 +165,27 @@ describe('TAGGO expiré', () => {
 
     renderPanel()
 
-    expect(await screen.findByText(/Le tarif de renouvellement n’est pas encore défini/)).toBeInTheDocument()
+    expect(await screen.findByText(/Le renouvellement n’est pas disponible pour le moment/)).toBeInTheDocument()
+  })
+
+  it('envoie vers la page de paiement Stripe après un clic', async () => {
+    fetchTaggoSubscription.mockResolvedValue({
+      ok: true,
+      state: state({ status: 'expired', lifecycleStatus: 'expired', renewalAvailable: true }),
+    })
+    requestTaggoRenewal.mockResolvedValue({ ok: true, checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_unit' })
+    const assign = vi.fn()
+    const original = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } })
+
+    try {
+      renderPanel()
+      fireEvent.click(await screen.findByRole('button', { name: 'Renouveler' }))
+
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_unit'))
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original })
+    }
   })
 
   it('n’active le bouton que si un tarif est configuré', async () => {

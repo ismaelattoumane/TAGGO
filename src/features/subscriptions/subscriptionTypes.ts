@@ -54,6 +54,11 @@ export type SubscriptionReadResult =
   | { ok: true; state: TaggoSubscriptionState }
   | { ok: false; reason: SubscriptionFailureReason }
 
+/** Démarrage du paiement : le navigateur est envoyé vers la page Stripe. */
+export type RenewalStartResult =
+  | { ok: true; checkoutUrl: string }
+  | { ok: false; reason: SubscriptionFailureReason }
+
 export type SubscriptionActionResult =
   | { ok: true }
   | { ok: false; reason: SubscriptionFailureReason }

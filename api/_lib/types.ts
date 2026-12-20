@@ -47,7 +47,20 @@ export type StripeCheckoutSessionOutput = {
   url: string
 }
 
+/** Marque les sessions Stripe de renouvellement (par opposition aux commandes boutique). */
+export const RENEWAL_SESSION_KIND = 'subscription_renewal'
+
+export type StripeRenewalSessionInput = {
+  priceId: string
+  qrId: string
+  ownerId: string
+  successUrl: string
+  cancelUrl: string
+}
+
 export interface StripeGateway {
+  /** Paiement unique du renouvellement annuel ; le montant est lu chez Stripe. */
+  createRenewalCheckoutSession(input: StripeRenewalSessionInput): Promise<StripeCheckoutSessionOutput>
   createCheckoutSession(input: StripeCheckoutSessionInput): Promise<StripeCheckoutSessionOutput>
   constructWebhookEvent(rawBody: string, signature: string, webhookSecret: string): StripeEvent
 }
