@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertTestModeKey, isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../../../api/_lib/env'
+import { assertTestModeKey, isRenewalConfigured, isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../../../api/_lib/env'
 
 const TEST_ENV = {
   STRIPE_SECRET_KEY: 'sk_test_placeholder',
@@ -80,5 +80,30 @@ describe('isServerDatabaseConfigured', () => {
   it('exige URL et clé de service', () => {
     expect(isServerDatabaseConfigured(readServerEnv(TEST_ENV as NodeJS.ProcessEnv))).toBe(true)
     expect(isServerDatabaseConfigured(readServerEnv({} as NodeJS.ProcessEnv))).toBe(false)
+  })
+})
+
+describe('isRenewalConfigured', () => {
+  const stripe = { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' }
+
+  it('exige Stripe configuré et un Price ID bien formé', () => {
+    const ok = readServerEnv({ ...stripe, STRIPE_RENEWAL_PRICE_ID: 'price_1AbCdEf' } as NodeJS.ProcessEnv)
+    expect(isRenewalConfigured(ok)).toBe(true)
+  })
+
+  it('reste indisponible sans Price ID', () => {
+    expect(isRenewalConfigured(readServerEnv(stripe as NodeJS.ProcessEnv))).toBe(false)
+  })
+
+  it('refuse un identifiant qui n’est pas un Price (produit, secret, texte libre)', () => {
+    for (const value of ['prod_123', 'sk_test_x', 'price_', 'price 123', '10 euros']) {
+      const env = readServerEnv({ ...stripe, STRIPE_RENEWAL_PRICE_ID: value } as NodeJS.ProcessEnv)
+      expect(isRenewalConfigured(env), value).toBe(false)
+    }
+  })
+
+  it('reste indisponible si Stripe lui-même n’est pas configuré', () => {
+    const env = readServerEnv({ STRIPE_RENEWAL_PRICE_ID: 'price_1AbCdEf' } as NodeJS.ProcessEnv)
+    expect(isRenewalConfigured(env)).toBe(false)
   })
 })

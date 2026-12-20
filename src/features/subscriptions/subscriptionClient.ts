@@ -1,5 +1,6 @@
 import { supabase } from '../../lib/supabase'
 import {
+  type RenewalStartResult,
   type SubscriptionActionResult,
   type SubscriptionFailureReason,
   type SubscriptionReadResult,
@@ -132,10 +133,10 @@ export async function fetchTaggoSubscription(qrId: string): Promise<Subscription
 /**
  * Demande un renouvellement manuel.
  *
- * N'envoie qu'un `qr_id`. Ni montant, ni durée, ni date : le serveur refuse tant
- * que le tarif n'est pas configuré, et ne déclare jamais un paiement réussi.
+ * N'envoie qu'un `qr_id`. Ni montant, ni durée, ni date : le serveur crée la
+ * session de paiement et ne déclare jamais un paiement réussi.
  */
-export async function requestTaggoRenewal(qrId: string): Promise<SubscriptionActionResult> {
+export async function requestTaggoRenewal(qrId: string): Promise<RenewalStartResult> {
   if (!isTaggoId(qrId)) return { ok: false, reason: 'invalid_request' }
 
   let response: Response
@@ -159,7 +160,13 @@ export async function requestTaggoRenewal(qrId: string): Promise<SubscriptionAct
     return { ok: false, reason: toFailureReason(isRecord(body) ? body.code : null) }
   }
 
-  return { ok: true }
+  // Seule une page de paiement Stripe est acceptée : jamais une adresse inconnue.
+  const url = body.checkoutUrl
+  if (typeof url !== 'string' || !url.startsWith('https://checkout.stripe.com/')) {
+    return { ok: false, reason: 'subscription_unavailable' }
+  }
+
+  return { ok: true, checkoutUrl: url }
 }
 
 /**

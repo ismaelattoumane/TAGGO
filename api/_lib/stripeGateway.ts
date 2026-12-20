@@ -6,7 +6,9 @@ import type {
   StripeCheckoutSessionOutput,
   StripeEvent,
   StripeGateway,
+  StripeRenewalSessionInput,
 } from './types.js'
+import { RENEWAL_SESSION_KIND } from './types.js'
 
 /**
  * ÉTAPE 9 — passerelle Stripe (serveur uniquement).
@@ -44,6 +46,44 @@ export function createStripeGateway(secretKey: string): StripeGateway {
         // Metadata interne minimale : aucune donnée personnelle.
         metadata: { order_id: input.orderId },
         payment_intent_data: { metadata: { order_id: input.orderId } },
+      })
+
+      if (!session.url) throw new Error('stripe_session_without_url')
+
+      return { id: session.id, url: session.url }
+    },
+
+    async createRenewalCheckoutSession(input: StripeRenewalSessionInput): Promise<StripeCheckoutSessionOutput> {
+      // Le montant vient de Stripe, jamais du code ni du navigateur.
+      const price = await stripe.prices.retrieve(input.priceId)
+      if (
+        !price.active ||
+        price.type !== 'one_time' ||
+        price.currency !== 'eur' ||
+        typeof price.unit_amount !== 'number' ||
+        price.unit_amount <= 0
+      ) {
+        throw new Error('renewal_price_invalid')
+      }
+
+      // Signées par le webhook : le montant attendu est comparé au montant payé.
+      const metadata = {
+        kind: RENEWAL_SESSION_KIND,
+        qr_id: input.qrId,
+        owner_id: input.ownerId,
+        price_id: input.priceId,
+        expected_amount_cents: String(price.unit_amount),
+      }
+
+      const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        client_reference_id: input.qrId,
+        success_url: input.successUrl,
+        cancel_url: input.cancelUrl,
+        locale: 'fr',
+        line_items: [{ price: input.priceId, quantity: 1 }],
+        metadata,
+        payment_intent_data: { metadata },
       })
 
       if (!session.url) throw new Error('stripe_session_without_url')

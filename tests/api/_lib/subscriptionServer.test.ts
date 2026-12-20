@@ -4,8 +4,9 @@ import {
   daysUntil,
   EXPIRING_SOON_DAYS,
   getTaggoSubscriptionState,
-  RENEWAL_PRICE_CONFIGURED,
-  requestTaggoRenewal,
+  isRenewalDue,
+  applyPaidRenewal,
+  startTaggoRenewal,
   setTaggoAutoRenew,
   SUBSCRIPTION_PERIOD_MONTHS,
   TAGGO_PLAN_LABEL,
@@ -45,12 +46,6 @@ function fakeClient(result: { data?: unknown; error?: unknown } | ((args: Record
 describe('constantes commerciales', () => {
   it('fixe la période à un an, sans autre durée', () => {
     expect(SUBSCRIPTION_PERIOD_MONTHS).toBe(12)
-  })
-
-  it("ne déclare aucun prix de renouvellement configuré", () => {
-    // Tant que TAGGO n'a pas arrêté de tarif, le renouvellement est indisponible.
-    // C'est une valeur forcée, pas un oubli.
-    expect(RENEWAL_PRICE_CONFIGURED).toBe(false)
   })
 
   it('n’utilise qu’un libellé technique de plan, jamais un nom d’offre', () => {
@@ -231,29 +226,176 @@ describe('lecture de l’état d’abonnement', () => {
   })
 })
 
-describe('renouvellement manuel', () => {
-  it('refuse tant qu’aucun tarif n’est configuré, sans créer de commande', async () => {
-    const { client, calls } = fakeClient({ data: { ok: true, managed: true, subscription_status: 'expired' } })
+const EXPIRED_STATUS = {
+  ok: true,
+  managed: true,
+  subscription_status: 'expired',
+  ends_at: '2026-09-01T12:00:00.000Z',
+}
 
-    const result = await requestTaggoRenewal(client, { qrId: QR_ID, ownerId: OWNER_ID })
+function renewalDeps(client: SupabaseClient, overrides: Partial<{ priceId: string | undefined }> = {}) {
+  const createRenewalCheckoutSession = vi.fn(async () => ({
+    id: 'cs_test_unit',
+    url: 'https://checkout.stripe.com/c/pay/cs_test_unit',
+  }))
+  return {
+    createRenewalCheckoutSession,
+    deps: {
+      client,
+      stripe: { createRenewalCheckoutSession },
+      priceId: 'priceId' in overrides ? overrides.priceId : 'price_unit123',
+      appUrl: 'https://taggo.example/',
+    },
+  }
+}
+
+describe('quand un renouvellement a lieu d’être', () => {
+  const base = toTaggoSubscriptionState(
+    { ok: true, managed: true, subscription_status: 'active', ends_at: IN_200_DAYS },
+    true,
+    NOW,
+  )
+
+  it('accepte une période terminée', () => {
+    expect(isRenewalDue({ ...base, status: 'expired' })).toBe(true)
+  })
+
+  it('accepte une période qui se termine dans moins de 30 jours', () => {
+    const soon = toTaggoSubscriptionState(
+      { ok: true, managed: true, subscription_status: 'active', ends_at: IN_10_DAYS },
+      true,
+      NOW,
+    )
+    expect(isRenewalDue(soon)).toBe(true)
+  })
+
+  it('refuse une période encore loin de son terme', () => {
+    expect(isRenewalDue(base)).toBe(false)
+  })
+
+  it('refuse un TAGGO sans période : il n’a jamais été vendu', () => {
+    expect(isRenewalDue({ ...base, managed: false, status: null })).toBe(false)
+  })
+})
+
+describe('démarrage du paiement de renouvellement', () => {
+  it('crée une session Stripe pour un TAGGO expiré, sans écrire quoi que ce soit', async () => {
+    const { client, calls } = fakeClient({ data: EXPIRED_STATUS })
+    const { deps, createRenewalCheckoutSession } = renewalDeps(client)
+
+    const result = await startTaggoRenewal(deps, { qrId: QR_ID, ownerId: OWNER_ID })
+
+    expect(result).toEqual({ ok: true, checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_unit' })
+    expect(createRenewalCheckoutSession).toHaveBeenCalledWith({
+      priceId: 'price_unit123',
+      qrId: QR_ID,
+      ownerId: OWNER_ID,
+      successUrl: `https://taggo.example/dashboard/qr/${QR_ID}?renewal=success`,
+      cancelUrl: `https://taggo.example/dashboard/qr/${QR_ID}?renewal=cancelled`,
+    })
+    // Seule une LECTURE de l'état : ni statut, ni date, ni période écrits ici.
+    expect(calls.map((call) => call.fn)).toEqual(['get_taggo_subscription_status'])
+  })
+
+  it('refuse sans Price configuré, avant toute lecture ou session', async () => {
+    const { client, calls } = fakeClient({ data: EXPIRED_STATUS })
+    const { deps, createRenewalCheckoutSession } = renewalDeps(client, { priceId: undefined })
+
+    const result = await startTaggoRenewal(deps, { qrId: QR_ID, ownerId: OWNER_ID })
 
     expect(result).toEqual({ ok: false, reason: 'renewal_unavailable' })
-    // Aucune écriture : ni statut, ni date, ni appel Stripe.
     expect(calls).toHaveLength(0)
+    expect(createRenewalCheckoutSession).not.toHaveBeenCalled()
   })
 
-  it('ne renvoie aucun montant, aucune devise et aucune durée commerciale', async () => {
-    const { client } = fakeClient({ data: { ok: true } })
+  it('refuse une période encore loin de son terme', async () => {
+    const { client } = fakeClient({
+      data: { ok: true, managed: true, subscription_status: 'active', ends_at: IN_200_DAYS },
+    })
+    const { deps, createRenewalCheckoutSession } = renewalDeps(client)
 
-    const result = await requestTaggoRenewal(client, { qrId: QR_ID, ownerId: OWNER_ID })
+    const result = await startTaggoRenewal(deps, { qrId: QR_ID, ownerId: OWNER_ID })
 
-    expect(JSON.stringify(result)).not.toMatch(/€|eur|cents|amount|price|prix/i)
+    expect(result).toEqual({ ok: false, reason: 'no_valid_subscription' })
+    expect(createRenewalCheckoutSession).not.toHaveBeenCalled()
   })
 
-  it('refuse un identifiant malformé', async () => {
-    const result = await requestTaggoRenewal({} as SupabaseClient, { qrId: 'nope', ownerId: OWNER_ID })
+  it('refuse un TAGGO qui n’appartient pas au propriétaire', async () => {
+    const { client } = fakeClient({ data: { ok: false, reason: 'not_owner' } })
+    const { deps, createRenewalCheckoutSession } = renewalDeps(client)
+
+    const result = await startTaggoRenewal(deps, { qrId: OTHER_QR_ID, ownerId: OWNER_ID })
+
+    expect(result).toEqual({ ok: false, reason: 'not_owner' })
+    expect(createRenewalCheckoutSession).not.toHaveBeenCalled()
+  })
+
+  it('une panne Stripe devient « indisponible », jamais un succès', async () => {
+    const { client } = fakeClient({ data: EXPIRED_STATUS })
+    const { deps, createRenewalCheckoutSession } = renewalDeps(client)
+    createRenewalCheckoutSession.mockRejectedValue(new Error('stripe_down'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const result = await startTaggoRenewal(deps, { qrId: QR_ID, ownerId: OWNER_ID })
+
+    expect(result).toEqual({ ok: false, reason: 'subscription_unavailable' })
+  })
+
+  it('refuse un identifiant malformé sans appeler le serveur', async () => {
+    const { deps, createRenewalCheckoutSession } = renewalDeps({} as SupabaseClient)
+
+    const result = await startTaggoRenewal(deps, { qrId: 'nope', ownerId: OWNER_ID })
 
     expect(result).toEqual({ ok: false, reason: 'invalid_request' })
+    expect(createRenewalCheckoutSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('application d’un renouvellement payé', () => {
+  const input = {
+    qrId: QR_ID,
+    ownerId: OWNER_ID,
+    sessionId: 'cs_test_unit',
+    paymentIntentId: 'pi_unit',
+    priceId: 'price_unit123',
+    amountCents: 1000,
+    currency: 'EUR',
+  }
+
+  it('transmet exactement les faits vérifiés à la fonction SQL', async () => {
+    const { client, calls } = fakeClient({ data: { ok: true, already_applied: false } })
+
+    const result = await applyPaidRenewal(client, input)
+
+    expect(result).toEqual({ ok: true, alreadyApplied: false })
+    expect(calls[0].fn).toBe('apply_paid_taggo_renewal')
+    expect(calls[0].args).toEqual({
+      p_qr_id: QR_ID,
+      p_owner_id: OWNER_ID,
+      p_session_id: 'cs_test_unit',
+      p_payment_intent_id: 'pi_unit',
+      p_price_id: 'price_unit123',
+      p_amount_cents: 1000,
+      p_currency: 'EUR',
+    })
+  })
+
+  it('reconnaît une session déjà appliquée', async () => {
+    const { client } = fakeClient({ data: { ok: true, already_applied: true } })
+
+    await expect(applyPaidRenewal(client, input)).resolves.toEqual({ ok: true, alreadyApplied: true })
+  })
+
+  it('remonte un refus métier', async () => {
+    const { client } = fakeClient({ data: { ok: false, reason: 'not_owner' } })
+
+    await expect(applyPaidRenewal(client, input)).resolves.toEqual({ ok: false, reason: 'not_owner' })
+  })
+
+  it('relance une erreur technique pour que Stripe réessaie', async () => {
+    const { client } = fakeClient({ error: { message: 'boom' } })
+
+    await expect(applyPaidRenewal(client, input)).rejects.toThrow('renewal_rpc_failed')
   })
 })
 
@@ -328,16 +470,6 @@ describe('le client ne peut pas écrire d’état financier', () => {
     for (const key of Object.keys(calls[0].args)) {
       expect(key, `argument ${key} interdit`).not.toMatch(FORBIDDEN_ARGUMENT)
     }
-  })
-
-  it('le renouvellement manuel n’appelle aucune fonction d’écriture du tout', async () => {
-    const { client, calls } = fakeClient({ data: true })
-
-    const outcome = await requestTaggoRenewal(client, { qrId: QR_ID, ownerId: OWNER_ID })
-
-    // Aucune commande créée, aucune période prolongée, aucun statut déclaré.
-    expect(calls).toHaveLength(0)
-    expect(outcome).toEqual({ ok: false, reason: 'renewal_unavailable' })
   })
 
   it('aucune fonction n’écrit la période depuis une intention du client', async () => {

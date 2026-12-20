@@ -4,14 +4,12 @@ import { Eyebrow } from '../../components/ui/Typography/Typography'
 import {
   fetchTaggoSubscription,
   requestTaggoRenewal,
-  setTaggoAutoRenew,
 } from '../subscriptions/subscriptionClient'
 import {
   formatSubscriptionDate,
   SUBSCRIPTION_DISPLAY_LABELS,
   subscriptionFailureMessage,
   toSubscriptionDisplay,
-  type SubscriptionActionResult,
   type SubscriptionReadResult,
   type TaggoSubscriptionState,
 } from '../subscriptions/subscriptionTypes'
@@ -20,16 +18,15 @@ import './TaggoSubscriptionPanel.css'
 /**
  * ÉTAPE 12 — Panneau d'abonnement d'un TAGGO, dans le dashboard.
  *
- * Ce panneau affiche des FAITS servidor et propose deux actions qui ne sont que
- * des INTENTIONS :
- *   - « Renouveler » : demande de renouvellement manuel. Tant que le tarif n'est
- *     pas configuré, elle est explicitement indisponible — aucun prix n'est
- *     affiché, aucune commande n'est créée ;
- *   - « Renouvellement automatique » : une préférence enregistrée côté serveur.
+ * Ce panneau affiche des FAITS serveur et propose une action qui n'est qu'une
+ * INTENTION :
+ *   - « Renouveler » : envoie le propriétaire vers une page de paiement Stripe.
+ *     Disponible quand la période est terminée ou se termine dans moins de
+ *     30 jours. La nouvelle année s'ajoute à la fin de la période en cours.
  *
- * Le panneau n'écrit JAMAIS de date ni de statut. Un TAGGO expiré ne peut pas
- * être réactivé depuis ici : la réactivation suit un renouvellement confirmé
- * côté serveur.
+ * Le panneau n'écrit JAMAIS de date ni de statut : la période n'est prolongée que
+ * par le webhook Stripe signé, une fois le paiement confirmé. Aucun montant n'est
+ * affiché ici : il appartient à Stripe.
  */
 
 export type TaggoSubscriptionPanelProps = {
@@ -49,6 +46,9 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
   const [actionMessage, setActionMessage] = useState('')
   const [actionFailed, setActionFailed] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [renewalReturn] = useState(() =>
+    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('renewal'),
+  )
 
   const loadState = useCallback(async () => {
     const result: SubscriptionReadResult = await fetchTaggoSubscription(qrId)
@@ -87,18 +87,31 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
     }
   }, [qrId])
 
-  const runAction = async (action: () => Promise<SubscriptionActionResult>) => {
+  // Retour de Stripe : le webhook peut arriver quelques secondes après la redirection.
+  useEffect(() => {
+    if (renewalReturn !== 'success') return
+    let attempts = 0
+    const timer = window.setInterval(() => {
+      attempts += 1
+      void loadState()
+      if (attempts >= 5) window.clearInterval(timer)
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [renewalReturn, loadState])
+
+  const startRenewal = async () => {
     setBusy(true)
     setActionMessage('')
     setActionFailed(false)
 
-    const result = await action()
-
-    setBusy(false)
+    const result = await requestTaggoRenewal(qrId)
     if (result.ok) {
-      await loadState()
+      // Page de paiement Stripe : on reste « occupé » jusqu'à la redirection.
+      window.location.assign(result.checkoutUrl)
       return
     }
+
+    setBusy(false)
     setActionFailed(true)
     setActionMessage(subscriptionFailureMessage(result.reason))
   }
@@ -132,7 +145,9 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
 
   const { state } = load
   const display = toSubscriptionDisplay(state)
-  const canRenew = state.managed && state.status === 'expired'
+  const canRenew =
+    state.managed &&
+    (state.status === 'expired' || (state.status === 'active' && state.expiringSoon))
 
   return (
     <Card as="section" className="taggo-subscription" aria-labelledby="taggo-subscription-title">
@@ -153,10 +168,6 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
         <div>
           <dt>Date d’expiration</dt>
           <dd>{formatSubscriptionDate(state.endsAt)}</dd>
-        </div>
-        <div>
-          <dt>Renouvellement automatique</dt>
-          <dd>{state.autoRenew ? 'Activé' : 'Désactivé'}</dd>
         </div>
         <div>
           <dt>Origine de la période</dt>
@@ -182,8 +193,26 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
       {display === 'expired' ? (
         <p className="taggo-subscription__note taggo-subscription__note--warning">
           La période de ce TAGGO est terminée. Sa page publique est suspendue et ne
-          redirige plus vers sa destination. Un renouvellement doit être confirmé pour
-          le réactiver.
+          redirige plus vers sa destination. Renouvelez-le pour le réactiver.
+        </p>
+      ) : null}
+
+      {state.status === 'active' && state.expiringSoon ? (
+        <p className="taggo-subscription__note">
+          Cette période se termine bientôt. Renouveler maintenant ajoute une année à la
+          date d’expiration actuelle : aucun jour n’est perdu.
+        </p>
+      ) : null}
+
+      {renewalReturn === 'success' ? (
+        <p role="status" className="taggo-subscription__note">
+          Paiement reçu. La mise à jour de l’abonnement peut prendre quelques instants.
+        </p>
+      ) : null}
+
+      {renewalReturn === 'cancelled' ? (
+        <p role="status" className="taggo-subscription__note">
+          Paiement annulé. Aucun montant n’a été débité.
         </p>
       ) : null}
 
@@ -199,33 +228,18 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
           type="button"
           className="primary-button"
           disabled={busy || !canRenew || !state.renewalAvailable}
-          onClick={() => void runAction(() => requestTaggoRenewal(qrId))}
+          onClick={() => void startRenewal()}
         >
           {state.renewalAvailable ? 'Renouveler' : 'Renouvellement indisponible'}
         </button>
 
         {canRenew && !state.renewalAvailable ? (
           <p className="taggo-subscription__note">
-            Le tarif de renouvellement n’est pas encore défini. Aucun paiement ne peut
-            être effectué pour le moment.
+            Le renouvellement n’est pas disponible pour le moment. Aucun paiement ne peut
+            être effectué.
           </p>
         ) : null}
       </div>
-
-      {state.managed ? (
-        <label className="taggo-subscription__auto-renew">
-          <input
-            type="checkbox"
-            checked={state.autoRenew}
-            disabled={busy}
-            onChange={(event) => {
-              const enabled = event.target.checked
-              void runAction(() => setTaggoAutoRenew(qrId, enabled))
-            }}
-          />
-          <span>Renouveler automatiquement chaque année</span>
-        </label>
-      ) : null}
 
       {actionMessage ? (
         <p role="alert" className={actionFailed ? 'form-error' : 'taggo-subscription__note'}>

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiRequest, ApiResponse } from '../../../api/_lib/types'
-import { RENEWAL_PRICE_CONFIGURED } from '../../../api/_lib/subscriptionServer'
 
 /**
  * ÉTAPE 12 — Tests des endpoints d'abonnement.
@@ -11,7 +10,8 @@ import { RENEWAL_PRICE_CONFIGURED } from '../../../api/_lib/subscriptionServer'
 
 const resolveAuthenticatedUser = vi.fn()
 const getTaggoSubscriptionState = vi.fn()
-const requestTaggoRenewal = vi.fn()
+const startTaggoRenewal = vi.fn()
+const renewalConfigured = vi.fn(() => true)
 const setTaggoAutoRenew = vi.fn()
 
 vi.mock('../../../api/_lib/env', () => ({
@@ -19,11 +19,18 @@ vi.mock('../../../api/_lib/env', () => ({
     supabaseUrl: 'https://project.supabase.co',
     supabaseServiceRoleKey: 'service-role-test-key',
     appUrl: 'https://taggo.example',
+    stripeSecretKey: 'sk_test_unit',
+    stripeRenewalPriceId: 'price_unit123',
     emailProviderName: undefined,
     emailProviderApiKey: undefined,
   }),
   isServerDatabaseConfigured: () => true,
   isStripeConfigured: () => true,
+  isRenewalConfigured: () => renewalConfigured(),
+}))
+
+vi.mock('../../../api/_lib/stripeGateway', () => ({
+  createStripeGateway: () => ({}),
 }))
 
 vi.mock('../../../api/_lib/supabaseAdmin', () => ({
@@ -40,7 +47,7 @@ vi.mock('../../../api/_lib/subscriptionServer', async () => {
   return {
     ...actual,
     getTaggoSubscriptionState: (client: unknown, input: unknown) => getTaggoSubscriptionState(client, input),
-    requestTaggoRenewal: (client: unknown, input: unknown) => requestTaggoRenewal(client, input),
+    startTaggoRenewal: (deps: unknown, input: unknown) => startTaggoRenewal(deps, input),
     setTaggoAutoRenew: (client: unknown, input: unknown) => setTaggoAutoRenew(client, input),
   }
 })
@@ -77,7 +84,7 @@ beforeEach(() => {
       expiredAt: '2026-09-01T12:00:00.000Z',
       lifecycleStatus: 'expired',
       expiringSoon: false,
-      renewalAvailable: RENEWAL_PRICE_CONFIGURED,
+      renewalAvailable: false,
     },
   })
 })
@@ -160,28 +167,62 @@ describe('GET /api/subscriptions/taggo', () => {
 })
 
 describe('POST /api/subscriptions/renew', () => {
-  it('refuse tant qu’aucun tarif n’est configuré', async () => {
+  const CHECKOUT_URL = 'https://checkout.stripe.com/c/pay/cs_test_unit'
+
+  it('refuse tant que le Price Stripe n’est pas configuré, sans créer de session', async () => {
     const { default: handler } = await import('../../../api/_subscriptions/renew')
-    requestTaggoRenewal.mockResolvedValue({ ok: false, reason: 'renewal_unavailable' })
+    renewalConfigured.mockReturnValueOnce(false)
 
     const response = await handler(request({ method: 'POST' }))
 
     expect(response.status).toBe(503)
     expect(bodyOf(response).code).toBe('renewal_unavailable')
+    expect(startTaggoRenewal).not.toHaveBeenCalled()
   })
 
-  it('ne déclare jamais un paiement réussi', async () => {
+  it('renvoie l’adresse de paiement, avec le propriétaire déduit du JWT', async () => {
     const { default: handler } = await import('../../../api/_subscriptions/renew')
-    requestTaggoRenewal.mockResolvedValue({ ok: false, reason: 'renewal_unavailable' })
+    startTaggoRenewal.mockResolvedValue({ ok: true, checkoutUrl: CHECKOUT_URL })
+
+    const response = await handler(
+      request({ method: 'POST', query: { qr_id: QR_ID, owner_id: OTHER_USER_ID } }),
+    )
+
+    expect(response.status).toBe(200)
+    expect(bodyOf(response)).toEqual({ ok: true, checkoutUrl: CHECKOUT_URL })
+    expect(startTaggoRenewal).toHaveBeenCalledWith(
+      expect.objectContaining({ priceId: 'price_unit123' }),
+      { qrId: QR_ID, ownerId: USER_ID },
+    )
+  })
+
+  it('ne déclare jamais un paiement réussi ni une date prolongée', async () => {
+    const { default: handler } = await import('../../../api/_subscriptions/renew')
+    startTaggoRenewal.mockResolvedValue({ ok: true, checkoutUrl: CHECKOUT_URL })
+
+    const body = bodyOf(await handler(request({ method: 'POST' })))
+
+    expect(Object.keys(body).sort()).toEqual(['checkoutUrl', 'ok'])
+    expect(body).not.toMatchObject({ paid: true })
+  })
+
+  it('traduit un renouvellement sans objet en 409', async () => {
+    const { default: handler } = await import('../../../api/_subscriptions/renew')
+    startTaggoRenewal.mockResolvedValue({ ok: false, reason: 'no_valid_subscription' })
 
     const response = await handler(request({ method: 'POST' }))
-    const body = bodyOf(response)
 
-    // Jamais `ok: true`, jamais un statut de commande, jamais de Stripe.
-    expect(body.ok).toBe(false)
-    expect(body).not.toMatchObject({ paid: true })
-    expect(body).not.toMatchObject({ status: 'paid' })
-    expect(JSON.stringify(body)).not.toMatch(/stripe|payment_intent|checkout/i)
+    expect(response.status).toBe(409)
+    expect(bodyOf(response).code).toBe('no_valid_subscription')
+  })
+
+  it('refuse un TAGGO appartenant à quelqu’un d’autre', async () => {
+    const { default: handler } = await import('../../../api/_subscriptions/renew')
+    startTaggoRenewal.mockResolvedValue({ ok: false, reason: 'not_owner' })
+
+    const response = await handler(request({ method: 'POST' }))
+
+    expect(response.status).toBe(403)
   })
 
   it('refuse une requête sans JWT', async () => {
@@ -191,7 +232,7 @@ describe('POST /api/subscriptions/renew', () => {
     const response = await handler(request({ method: 'POST', headers: {} }))
 
     expect(response.status).toBe(401)
-    expect(requestTaggoRenewal).not.toHaveBeenCalled()
+    expect(startTaggoRenewal).not.toHaveBeenCalled()
   })
 
   it('refuse une méthode autre que POST', async () => {
@@ -200,7 +241,7 @@ describe('POST /api/subscriptions/renew', () => {
     const response = await handler(request({ method: 'GET' }))
 
     expect(response.status).toBe(405)
-    expect(requestTaggoRenewal).not.toHaveBeenCalled()
+    expect(startTaggoRenewal).not.toHaveBeenCalled()
   })
 })
 

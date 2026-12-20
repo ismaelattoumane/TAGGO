@@ -262,3 +262,137 @@ describe('processStripeEvent', () => {
     expect(context.finishEvent).toHaveBeenCalledWith('evt_15', 'failed', 'unexpected_error')
   })
 })
+
+describe('processStripeEvent : renouvellement annuel', () => {
+  const QR_ID = '11111111-1111-4111-8111-111111111111'
+  const OWNER_ID = '33333333-3333-4333-8333-333333333333'
+
+  function renewalEvent(overrides: Record<string, unknown> = {}, metadata: Record<string, string> = {}, eventId = 'evt_r1'): StripeEvent {
+    return {
+      id: eventId,
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_renewal',
+          amount_total: 1000,
+          currency: 'eur',
+          payment_status: 'paid',
+          payment_intent: 'pi_test_r',
+          metadata: {
+            kind: 'subscription_renewal',
+            qr_id: QR_ID,
+            owner_id: OWNER_ID,
+            price_id: 'price_unit123',
+            expected_amount_cents: '1000',
+            ...metadata,
+          },
+          ...overrides,
+        },
+      },
+    }
+  }
+
+  function renewalDeps(overrides: Partial<WebhookDeps> = {}) {
+    return {
+      ...deps(),
+      applyRenewal: vi.fn(async () => ({ ok: true as const, alreadyApplied: false })),
+      ...overrides,
+    }
+  }
+
+  it('prolonge la période avec les faits vérifiés, sans toucher aux commandes', async () => {
+    const context = renewalDeps()
+
+    const outcome = await processStripeEvent(context, renewalEvent())
+
+    expect(outcome).toEqual({ status: 'processed', paid: false })
+    expect(context.applyRenewal).toHaveBeenCalledWith({
+      qrId: QR_ID,
+      ownerId: OWNER_ID,
+      sessionId: 'cs_test_renewal',
+      paymentIntentId: 'pi_test_r',
+      priceId: 'price_unit123',
+      amountCents: 1000,
+      currency: 'EUR',
+    })
+    expect(context.findOrder).not.toHaveBeenCalled()
+    expect(context.markOrderPaid).not.toHaveBeenCalled()
+    expect(context.reserveTaggos).not.toHaveBeenCalled()
+    expect(context.finishEvent).toHaveBeenCalledWith('evt_r1', 'processed', null)
+  })
+
+  it('ignore un événement déjà traité : aucun second renouvellement', async () => {
+    const context = renewalDeps({ beginEvent: vi.fn(async () => false) })
+
+    const outcome = await processStripeEvent(context, renewalEvent())
+
+    expect(outcome.status).toBe('ignored')
+    expect(context.applyRenewal).not.toHaveBeenCalled()
+  })
+
+  it('n’applique rien tant que le paiement n’est pas confirmé', async () => {
+    const context = renewalDeps()
+
+    const outcome = await processStripeEvent(context, renewalEvent({ payment_status: 'unpaid' }))
+
+    expect(outcome.status).toBe('ignored')
+    expect(context.applyRenewal).not.toHaveBeenCalled()
+  })
+
+  it('rejette un montant payé différent du montant attendu', async () => {
+    const context = renewalDeps()
+
+    const outcome = await processStripeEvent(context, renewalEvent({ amount_total: 1 }))
+
+    expect(outcome).toMatchObject({ status: 'rejected', detail: 'amount_mismatch' })
+    expect(context.applyRenewal).not.toHaveBeenCalled()
+  })
+
+  it('rejette une devise autre que EUR', async () => {
+    const context = renewalDeps()
+
+    const outcome = await processStripeEvent(context, renewalEvent({ currency: 'usd' }))
+
+    expect(outcome).toMatchObject({ status: 'rejected', detail: 'currency_mismatch' })
+    expect(context.applyRenewal).not.toHaveBeenCalled()
+  })
+
+  it('rejette des métadonnées incomplètes ou malformées', async () => {
+    for (const metadata of [{ qr_id: 'pas-un-uuid' }, { owner_id: '' }, { price_id: 'prix' }, { expected_amount_cents: '-5' }]) {
+      const context = renewalDeps()
+
+      const outcome = await processStripeEvent(context, renewalEvent({}, metadata))
+
+      expect(outcome, JSON.stringify(metadata)).toMatchObject({ status: 'rejected', detail: 'invalid_renewal_metadata' })
+      expect(context.applyRenewal).not.toHaveBeenCalled()
+    }
+  })
+
+  it('rejette un refus métier de la base (mauvais propriétaire)', async () => {
+    const context = renewalDeps({ applyRenewal: vi.fn(async () => ({ ok: false as const, reason: 'not_owner' })) })
+
+    const outcome = await processStripeEvent(context, renewalEvent())
+
+    expect(outcome).toMatchObject({ status: 'rejected', detail: 'not_owner' })
+    expect(stripeWebhookHttpStatus(outcome.status)).toBe(400)
+  })
+
+  it('reste réessayable par Stripe sur une erreur technique', async () => {
+    const context = renewalDeps({ applyRenewal: vi.fn(async () => { throw new Error('db_down') }) })
+
+    const outcome = await processStripeEvent(context, renewalEvent())
+
+    expect(outcome.status).toBe('failed')
+    expect(stripeWebhookHttpStatus(outcome.status)).toBe(500)
+    expect(context.finishEvent).toHaveBeenCalledWith('evt_r1', 'failed', 'unexpected_error')
+  })
+
+  it('ne peut pas se faire passer pour une commande boutique', async () => {
+    const context = renewalDeps()
+
+    await processStripeEvent(context, renewalEvent({}, { order_id: ORDER_ID }))
+
+    expect(context.markOrderPaid).not.toHaveBeenCalled()
+    expect(context.applyRenewal).toHaveBeenCalledTimes(1)
+  })
+})
