@@ -108,6 +108,90 @@ $$;
 
 
 --
+-- Name: apply_paid_taggo_renewal(uuid, uuid, text, text, text, integer, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.apply_paid_taggo_renewal(p_qr_id uuid, p_owner_id uuid, p_session_id text, p_payment_intent_id text, p_price_id text, p_amount_cents integer, p_currency text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  current_sub public.subscriptions;
+  starts timestamptz;
+  renewed jsonb;
+  ends timestamptz;
+begin
+  if p_qr_id is null or p_owner_id is null
+     or coalesce(trim(p_session_id), '') = ''
+     or coalesce(trim(p_price_id), '') = ''
+     or p_amount_cents is null or p_amount_cents <= 0
+     or upper(coalesce(p_currency, '')) <> 'EUR' then
+    return jsonb_build_object('ok', false, 'reason', 'invalid_request');
+  end if;
+
+  -- Verrou sur le TAGGO : deux webhooks simultanés se mettent à la queue.
+  perform 1
+  from public.qr_codes q
+  where q.id = p_qr_id and q.owner_id = p_owner_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_owner');
+  end if;
+
+  -- Idempotence : cette session a déjà prolongé la période.
+  if exists (
+    select 1 from public.subscription_renewals r where r.stripe_session_id = p_session_id
+  ) then
+    return jsonb_build_object('ok', true, 'already_applied', true);
+  end if;
+
+  -- Renouvellement anticipé : la nouvelle année s'ajoute à la fin de la période
+  -- encore valide, le client ne perd aucun jour. Sinon elle démarre maintenant.
+  starts := now();
+  select s.* into current_sub
+  from public.subscriptions s
+  where s.qr_code_id = p_qr_id;
+
+  if found and current_sub.status = 'active' and current_sub.ends_at > now() then
+    starts := current_sub.ends_at;
+  end if;
+
+  renewed := public.renew_taggo_subscription(p_qr_id, p_owner_id, starts, null, p_price_id);
+  if coalesce((renewed ->> 'ok')::boolean, false) is not true then
+    return renewed;
+  end if;
+  ends := (renewed ->> 'ends_at')::timestamptz;
+
+  insert into public.subscription_renewals (
+    qr_code_id, owner_id, stripe_session_id, stripe_payment_intent_id,
+    stripe_price_id, amount_cents, currency, period_started_at, period_ends_at
+  ) values (
+    p_qr_id, p_owner_id, p_session_id, nullif(trim(coalesce(p_payment_intent_id, '')), ''),
+    p_price_id, p_amount_cents, 'EUR', starts, ends
+  );
+
+  -- Rouvre la page publique d'un TAGGO expiré. Un TAGGO suspendu ou désactivé
+  -- volontairement par son propriétaire n'est PAS rouvert par un paiement.
+  update public.qr_codes q
+  set lifecycle_status = 'active',
+      status = 'active',
+      updated_at = now()
+  where q.id = p_qr_id
+    and q.owner_id = p_owner_id
+    and q.lifecycle_status = 'expired';
+
+  return jsonb_build_object(
+    'ok', true,
+    'already_applied', false,
+    'started_at', starts,
+    'ends_at', ends
+  );
+end;
+$$;
+
+
+--
 -- Name: assign_taggo_to_customer(text, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -273,13 +357,20 @@ CREATE FUNCTION public.begin_stripe_event(p_stripe_event_id text, p_event_type t
 declare
   inserted_id uuid;
 begin
-  if nullif(trim(p_stripe_event_id), '') is null then
-    raise exception 'invalid_event';
-  end if;
+  if nullif(trim(p_stripe_event_id), '') is null then raise exception 'invalid_event'; end if;
 
   insert into public.stripe_webhook_events (stripe_event_id, event_type, order_id)
   values (trim(p_stripe_event_id), p_event_type, p_order_id)
-  on conflict (stripe_event_id) do nothing
+  on conflict (stripe_event_id) do update
+  set status = 'processing',
+      detail = null,
+      processed_at = null,
+      created_at = now()
+  where public.stripe_webhook_events.status = 'failed'
+     or (public.stripe_webhook_events.status = 'processed'
+         and public.stripe_webhook_events.detail = 'paid_taggo_pending')
+     or (public.stripe_webhook_events.status = 'processing'
+         and public.stripe_webhook_events.created_at < now() - interval '5 minutes')
   returning id into inserted_id;
 
   return inserted_id is not null;
@@ -710,10 +801,11 @@ begin
     else 'day'
   end;
 
-  -- Contrôle d'appartenance : c'est ICI que le propriétaire est vérifié.
   if not exists (
-    select 1 from public.qr_codes q
-    where q.id = p_qr_id and q.owner_id = p_owner_id
+    select 1
+    from public.qr_codes q
+    where q.id = p_qr_id
+      and q.owner_id = p_owner_id
   ) then
     return jsonb_build_object('ok', false, 'reason', 'not_owner');
   end if;
@@ -722,12 +814,14 @@ begin
   from public.taggo_scans sc
   where sc.qr_code_id = p_qr_id;
 
-  -- « Aujourd'hui » est calculé en UTC : la borne est donc reproductible et
-  -- ne dépend pas du fuseau du navigateur ou du serveur d'application.
+  -- Minuit UTC converti explicitement en timestamptz.
   select count(*) into today
   from public.taggo_scans sc
   where sc.qr_code_id = p_qr_id
-    and sc.scanned_at >= date_trunc('day', now() at time zone 'utc');
+    and sc.scanned_at >= (
+      date_trunc('day', now() at time zone 'utc')
+      at time zone 'utc'
+    );
 
   select count(*) into last_7
   from public.taggo_scans sc
@@ -739,11 +833,20 @@ begin
   where sc.qr_code_id = p_qr_id
     and sc.scanned_at >= now() - interval '30 days';
 
-  select coalesce(jsonb_agg(row_to_json(series_row) order by series_row.bucket_start), '[]'::jsonb)
+  select coalesce(
+    jsonb_agg(
+      row_to_json(series_row)
+      order by series_row.bucket_start
+    ),
+    '[]'::jsonb
+  )
   into series
   from (
     select
-      date_trunc(bucket_unit, scanned_at at time zone 'utc') as bucket_start,
+      date_trunc(
+        bucket_unit,
+        scanned_at at time zone 'utc'
+      ) as bucket_start,
       count(*)::bigint as scans
     from public.taggo_scans
     where qr_code_id = p_qr_id
@@ -751,9 +854,13 @@ begin
     group by 1
   ) as series_row;
 
-  -- Scans récents : horodatage uniquement, aucune donnée de visiteur n'existe
-  -- dans la table, donc rien d'autre ne peut être exposé.
-  select coalesce(jsonb_agg(to_jsonb(recent_row) order by recent_row.scanned_at desc), '[]'::jsonb)
+  select coalesce(
+    jsonb_agg(
+      to_jsonb(recent_row)
+      order by recent_row.scanned_at desc
+    ),
+    '[]'::jsonb
+  )
   into recent
   from (
     select scanned_at
@@ -923,6 +1030,40 @@ $$;
 
 
 --
+-- Name: list_paid_orders_pending_taggos(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.list_paid_orders_pending_taggos(p_limit integer DEFAULT 100) RETURNS TABLE(order_id uuid, taggo_quantity integer)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select
+    o.id as order_id,
+    (
+      select coalesce(sum(oi.quantity), 0)::integer
+      from public.order_items oi
+      where oi.order_id = o.id
+        and oi.product_type = 'apparel'
+    ) as taggo_quantity
+  from public.orders o
+  where o.status = 'paid'
+    and (
+      select coalesce(sum(oi.quantity), 0)
+      from public.order_items oi
+      where oi.order_id = o.id
+        and oi.product_type = 'apparel'
+    ) > (
+      select count(*)
+      from public.taggo_assignments a
+      where a.order_id = o.id
+        and a.status <> 'cancelled'
+    )
+  order by o.paid_at nulls first, o.created_at
+  limit greatest(1, least(coalesce(p_limit, 100), 500));
+$$;
+
+
+--
 -- Name: mark_shop_order_paid(uuid, text, text, integer, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -934,31 +1075,35 @@ declare
   target public.orders;
 begin
   select * into target from public.orders where id = p_order_id for update;
-  if not found then
-    raise exception 'order_not_found';
-  end if;
+  if not found then raise exception 'order_not_found'; end if;
 
-  -- Idempotent : un webhook rejoué ne doit pas changer l'état.
-  if target.status = 'paid' then
-    return jsonb_build_object('order_id', target.id, 'status', 'paid', 'already_paid', true);
-  end if;
-
-  if target.status not in ('pending', 'draft') then
+  if target.status not in ('pending', 'draft', 'paid') then
     raise exception 'invalid_order_status';
   end if;
-
   if target.subtotal_cents is null or p_amount_total is distinct from target.subtotal_cents then
     raise exception 'amount_mismatch';
   end if;
-
   if upper(coalesce(p_currency, '')) <> upper(coalesce(target.currency, ''))
      or upper(coalesce(p_currency, '')) <> 'EUR' then
     raise exception 'currency_mismatch';
   end if;
-
-  if target.stripe_checkout_session_id is not null
-     and target.stripe_checkout_session_id <> p_stripe_session_id then
+  if nullif(trim(p_stripe_session_id), '') is null
+     or (target.stripe_checkout_session_id is not null
+         and target.stripe_checkout_session_id is distinct from p_stripe_session_id) then
     raise exception 'session_mismatch';
+  end if;
+  if target.stripe_payment_intent_id is not null
+     and target.stripe_payment_intent_id is distinct from p_stripe_payment_intent_id then
+    raise exception 'payment_intent_mismatch';
+  end if;
+
+  if target.status = 'paid' then
+    update public.orders
+    set stripe_checkout_session_id = coalesce(stripe_checkout_session_id, p_stripe_session_id),
+        stripe_payment_intent_id = coalesce(stripe_payment_intent_id, p_stripe_payment_intent_id),
+        updated_at = now()
+    where id = p_order_id;
+    return jsonb_build_object('order_id', target.id, 'status', 'paid', 'already_paid', true);
   end if;
 
   update public.orders
@@ -1508,52 +1653,39 @@ declare
   target public.orders;
   selected_qr public.qr_codes;
   assigned_ids uuid[] := '{}';
-  index integer;
   qr_id uuid;
+  index integer;
   taggo_count integer;
+  missing_count integer;
   included_starts timestamptz;
 begin
   select * into target from public.orders where id = p_order_id for update;
-  if not found then
-    raise exception 'order_not_found';
-  end if;
-
-  if target.status <> 'paid' then
-    raise exception 'order_not_paid';
-  end if;
-
+  if not found then raise exception 'order_not_found'; end if;
+  if target.status <> 'paid' then raise exception 'order_not_paid'; end if;
   if p_quantity is null or p_quantity < 1 or p_quantity > 10 then
     raise exception 'invalid_quantity';
   end if;
 
-  -- La periode incluse demarre au PAIEMENT confirme.
   included_starts := coalesce(target.paid_at, now());
 
-  select count(*) into taggo_count
+  select count(*)::integer into taggo_count
   from public.taggo_assignments a
   where a.order_id = p_order_id and a.status <> 'cancelled';
 
-  if taggo_count > 0 then
-    select coalesce(array_agg(a.qr_code_id order by a.qr_code_id), '{}')
-    into assigned_ids
-    from public.taggo_assignments a
-    where a.order_id = p_order_id and a.status <> 'cancelled';
+  if taggo_count > p_quantity then raise exception 'taggo_assignment_overflow'; end if;
 
-    -- Rejeu du webhook : les periodes incluses sont (re)verifiees sans jamais
-    -- etre prolongees. `qr_id` est un `uuid` : c'est la seule correction de ce
-    -- correctif.
-    foreach qr_id in array assigned_ids loop
-      perform public.grant_included_taggo_period(qr_id, included_starts);
-    end loop;
+  select coalesce(array_agg(a.qr_code_id order by a.qr_code_id), '{}')
+  into assigned_ids
+  from public.taggo_assignments a
+  where a.order_id = p_order_id and a.status <> 'cancelled';
 
-    return jsonb_build_object(
-      'order_id', p_order_id,
-      'assigned_taggo_ids', assigned_ids,
-      'already_reserved', true
-    );
-  end if;
+  -- Répare également la première année incluse des TAGGO déjà présents.
+  foreach qr_id in array assigned_ids loop
+    perform public.grant_included_taggo_period(qr_id, included_starts);
+  end loop;
 
-  for index in 1..p_quantity loop
+  missing_count := p_quantity - taggo_count;
+  for index in 1..missing_count loop
     select * into selected_qr
     from public.qr_codes
     where lifecycle_status = 'available' and owner_id is null
@@ -1561,9 +1693,7 @@ begin
     for update skip locked
     limit 1;
 
-    if not found then
-      raise exception 'no_taggo_available';
-    end if;
+    if not found then raise exception 'no_taggo_available'; end if;
 
     update public.qr_codes
     set lifecycle_status = 'assigned',
@@ -1581,16 +1711,14 @@ begin
     insert into public.order_items (order_id, product_type, quantity, taggo_id)
     values (p_order_id, 'taggo', 1, selected_qr.id);
 
-    -- Premiere annee incluse : une periode d'un an, par TAGGO attribue.
     perform public.grant_included_taggo_period(selected_qr.id, included_starts);
-
     assigned_ids := array_append(assigned_ids, selected_qr.id);
   end loop;
 
   return jsonb_build_object(
     'order_id', p_order_id,
     'assigned_taggo_ids', assigned_ids,
-    'already_reserved', false
+    'already_reserved', missing_count = 0
   );
 end;
 $$;
@@ -1929,7 +2057,28 @@ CREATE TABLE public.stripe_webhook_events (
     detail text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     processed_at timestamp with time zone,
-    CONSTRAINT stripe_webhook_events_status_check CHECK ((status = ANY (ARRAY['processing'::text, 'processed'::text, 'ignored'::text, 'failed'::text])))
+    CONSTRAINT stripe_webhook_events_status_check CHECK ((status = ANY (ARRAY['processing'::text, 'processed'::text, 'ignored'::text, 'failed'::text, 'rejected'::text])))
+);
+
+
+--
+-- Name: subscription_renewals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.subscription_renewals (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    qr_code_id uuid,
+    owner_id uuid NOT NULL,
+    stripe_session_id text NOT NULL,
+    stripe_payment_intent_id text,
+    stripe_price_id text NOT NULL,
+    amount_cents integer NOT NULL,
+    currency text NOT NULL,
+    period_started_at timestamp with time zone NOT NULL,
+    period_ends_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT subscription_renewals_amount_cents_check CHECK ((amount_cents > 0)),
+    CONSTRAINT subscription_renewals_currency_check CHECK ((currency = 'EUR'::text))
 );
 
 
@@ -2138,6 +2287,22 @@ ALTER TABLE ONLY public.stripe_webhook_events
 
 ALTER TABLE ONLY public.stripe_webhook_events
     ADD CONSTRAINT stripe_webhook_events_stripe_event_id_key UNIQUE (stripe_event_id);
+
+
+--
+-- Name: subscription_renewals subscription_renewals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.subscription_renewals
+    ADD CONSTRAINT subscription_renewals_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: subscription_renewals subscription_renewals_stripe_session_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.subscription_renewals
+    ADD CONSTRAINT subscription_renewals_stripe_session_id_key UNIQUE (stripe_session_id);
 
 
 --
@@ -2474,6 +2639,14 @@ ALTER TABLE ONLY public.stripe_webhook_events
 
 
 --
+-- Name: subscription_renewals subscription_renewals_qr_code_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.subscription_renewals
+    ADD CONSTRAINT subscription_renewals_qr_code_id_fkey FOREIGN KEY (qr_code_id) REFERENCES public.qr_codes(id) ON DELETE SET NULL;
+
+
+--
 -- Name: subscriptions subscriptions_qr_code_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2708,6 +2881,12 @@ ALTER TABLE public.qr_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stripe_webhook_events ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: subscription_renewals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.subscription_renewals ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: subscriptions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -2751,8 +2930,8 @@ GRANT ALL ON SCHEMA public TO service_role;
 -- Name: TABLE qr_codes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.qr_codes TO authenticated;
-GRANT ALL ON TABLE public.qr_codes TO service_role;
+GRANT SELECT,INSERT,DELETE ON TABLE public.qr_codes TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.qr_codes TO service_role;
 
 
 --
@@ -2780,9 +2959,18 @@ GRANT UPDATE(description) ON TABLE public.qr_codes TO authenticated;
 -- Name: FUNCTION activate_taggo(p_public_id text); Type: ACL; Schema: public; Owner: -
 --
 
+REVOKE ALL ON FUNCTION public.activate_taggo(p_public_id text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.activate_taggo(p_public_id text) TO anon;
 GRANT ALL ON FUNCTION public.activate_taggo(p_public_id text) TO authenticated;
 GRANT ALL ON FUNCTION public.activate_taggo(p_public_id text) TO service_role;
+
+
+--
+-- Name: FUNCTION apply_paid_taggo_renewal(p_qr_id uuid, p_owner_id uuid, p_session_id text, p_payment_intent_id text, p_price_id text, p_amount_cents integer, p_currency text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.apply_paid_taggo_renewal(p_qr_id uuid, p_owner_id uuid, p_session_id text, p_payment_intent_id text, p_price_id text, p_amount_cents integer, p_currency text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.apply_paid_taggo_renewal(p_qr_id uuid, p_owner_id uuid, p_session_id text, p_payment_intent_id text, p_price_id text, p_amount_cents integer, p_currency text) TO service_role;
 
 
 --
@@ -2830,8 +3018,8 @@ GRANT ALL ON FUNCTION public.begin_stripe_event(p_stripe_event_id text, p_event_
 -- Name: TABLE orders; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.orders TO authenticated;
-GRANT ALL ON TABLE public.orders TO service_role;
+GRANT SELECT,INSERT,DELETE ON TABLE public.orders TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.orders TO service_role;
 
 
 --
@@ -2946,9 +3134,15 @@ GRANT ALL ON FUNCTION public.grant_included_taggo_period(p_qr_id uuid, p_starts_
 -- Name: FUNCTION handle_new_user(); Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON FUNCTION public.handle_new_user() TO anon;
-GRANT ALL ON FUNCTION public.handle_new_user() TO authenticated;
-GRANT ALL ON FUNCTION public.handle_new_user() TO service_role;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION list_paid_orders_pending_taggos(p_limit integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.list_paid_orders_pending_taggos(p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.list_paid_orders_pending_taggos(p_limit integer) TO service_role;
 
 
 --
@@ -2964,7 +3158,6 @@ GRANT ALL ON FUNCTION public.mark_shop_order_paid(p_order_id uuid, p_stripe_sess
 --
 
 REVOKE ALL ON FUNCTION public.prevent_taggo_delete_if_in_use() FROM PUBLIC;
-GRANT ALL ON FUNCTION public.prevent_taggo_delete_if_in_use() TO service_role;
 
 
 --
@@ -2972,7 +3165,6 @@ GRANT ALL ON FUNCTION public.prevent_taggo_delete_if_in_use() TO service_role;
 --
 
 REVOKE ALL ON FUNCTION public.protect_profile_email() FROM PUBLIC;
-GRANT ALL ON FUNCTION public.protect_profile_email() TO service_role;
 
 
 --
@@ -2980,7 +3172,6 @@ GRANT ALL ON FUNCTION public.protect_profile_email() TO service_role;
 --
 
 REVOKE ALL ON FUNCTION public.protect_qr_codes_server_fields() FROM PUBLIC;
-GRANT ALL ON FUNCTION public.protect_qr_codes_server_fields() TO service_role;
 
 
 --
@@ -3072,7 +3263,6 @@ GRANT ALL ON FUNCTION public.set_taggo_status(p_qr_id uuid, p_status text) TO se
 --
 
 REVOKE ALL ON FUNCTION public.sync_profile_email_from_auth() FROM PUBLIC;
-GRANT ALL ON FUNCTION public.sync_profile_email_from_auth() TO service_role;
 
 
 --
@@ -3108,119 +3298,111 @@ GRANT ALL ON FUNCTION public.transition_taggo(p_qr_id uuid, p_target_status text
 -- Name: TABLE email_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.email_events TO service_role;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.email_events TO service_role;
 
 
 --
 -- Name: TABLE order_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.order_items TO anon;
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.order_items TO authenticated;
-GRANT ALL ON TABLE public.order_items TO service_role;
+GRANT SELECT ON TABLE public.order_items TO anon;
+GRANT SELECT ON TABLE public.order_items TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.order_items TO service_role;
 
 
 --
 -- Name: TABLE product_variants; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.product_variants TO anon;
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.product_variants TO authenticated;
-GRANT ALL ON TABLE public.product_variants TO service_role;
+GRANT SELECT ON TABLE public.product_variants TO anon;
+GRANT SELECT ON TABLE public.product_variants TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.product_variants TO service_role;
 
 
 --
 -- Name: TABLE products; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.products TO anon;
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.products TO authenticated;
-GRANT ALL ON TABLE public.products TO service_role;
+GRANT SELECT ON TABLE public.products TO anon;
+GRANT SELECT ON TABLE public.products TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.products TO service_role;
 
 
 --
 -- Name: TABLE profiles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.profiles TO anon;
-GRANT ALL ON TABLE public.profiles TO authenticated;
-GRANT ALL ON TABLE public.profiles TO service_role;
-
-
---
--- Name: COLUMN profiles.full_name; Type: ACL; Schema: public; Owner: -
---
-
-GRANT UPDATE(full_name) ON TABLE public.profiles TO authenticated;
-
-
---
--- Name: COLUMN profiles.avatar_url; Type: ACL; Schema: public; Owner: -
---
-
-GRANT UPDATE(avatar_url) ON TABLE public.profiles TO authenticated;
+GRANT SELECT,INSERT,UPDATE ON TABLE public.profiles TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.profiles TO service_role;
 
 
 --
 -- Name: TABLE public_profiles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.public_profiles TO anon;
-GRANT ALL ON TABLE public.public_profiles TO authenticated;
-GRANT ALL ON TABLE public.public_profiles TO service_role;
+GRANT SELECT ON TABLE public.public_profiles TO anon;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.public_profiles TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.public_profiles TO service_role;
 
 
 --
 -- Name: TABLE public_taggo_cards; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.public_taggo_cards TO service_role;
 GRANT SELECT ON TABLE public.public_taggo_cards TO anon;
 GRANT SELECT ON TABLE public.public_taggo_cards TO authenticated;
+GRANT SELECT ON TABLE public.public_taggo_cards TO service_role;
 
 
 --
 -- Name: TABLE stripe_webhook_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.stripe_webhook_events TO service_role;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.stripe_webhook_events TO service_role;
+
+
+--
+-- Name: TABLE subscription_renewals; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE public.subscription_renewals TO service_role;
 
 
 --
 -- Name: TABLE subscriptions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.subscriptions TO authenticated;
-GRANT ALL ON TABLE public.subscriptions TO service_role;
+GRANT SELECT ON TABLE public.subscriptions TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.subscriptions TO service_role;
 
 
 --
 -- Name: TABLE subscriptions_unattached_archive; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.subscriptions_unattached_archive TO service_role;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.subscriptions_unattached_archive TO service_role;
 
 
 --
 -- Name: TABLE taggo_assignments; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.taggo_assignments TO service_role;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.taggo_assignments TO service_role;
 
 
 --
 -- Name: TABLE taggo_scan_settings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.taggo_scan_settings TO service_role;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.taggo_scan_settings TO service_role;
 
 
 --
 -- Name: TABLE taggo_scans; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.taggo_scans TO authenticated;
-GRANT ALL ON TABLE public.taggo_scans TO service_role;
+GRANT SELECT ON TABLE public.taggo_scans TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.taggo_scans TO service_role;
 
 
 --
