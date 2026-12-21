@@ -32,3 +32,24 @@ export function formatBucketWeek(bucketStart: string): string {
 export function formatScanTimestamp(scannedAt: string): string {
   return formatUtcDate(new Date(scannedAt), { dateStyle: 'short', timeStyle: 'short' })
 }
+/**
+ * Échelle verticale « propre » d'un graphique : 4 graduations au plus, sur des
+ * pas lisibles (1, 2, 5, 10, 20, 50…), avec des entiers uniquement puisqu'un
+ * nombre de scans n'est jamais fractionnaire.
+ */
+export function niceScale(maxValue: number): { top: number; ticks: number[] } {
+  const max = Number.isFinite(maxValue) && maxValue > 0 ? Math.ceil(maxValue) : 1
+  let magnitude = 1
+  for (;;) {
+    for (const factor of [1, 2, 5]) {
+      const step = factor * magnitude
+      if (Math.ceil(max / step) <= 4) {
+        const top = Math.ceil(max / step) * step
+        const ticks: number[] = []
+        for (let value = 0; value <= top; value += step) ticks.push(value)
+        return { top, ticks }
+      }
+    }
+    magnitude *= 10
+  }
+}

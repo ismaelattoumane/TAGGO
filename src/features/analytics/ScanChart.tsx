@@ -1,32 +1,28 @@
-import { useId } from 'react'
+import { useId, type CSSProperties } from 'react'
 import type { ScanPoint } from './analyticsTypes'
+import { niceScale } from './scanFormat'
 import './ScanChart.css'
 
 /**
- * ÉTAPE 11 — Graphique d'évolution des scans.
+ * Graphique d'évolution des scans.
  *
- * AUCUNE dépendance ajoutée : le projet n'embarque pas de librairie de
- * graphiques, et un graphique à barres simple ne justifie pas d'en ajouter une
- * (recharts ≈ +100 kB au bundle). Le rendu est fait en SVG inline, donc
- * lisible au premier coup dans le dashboard existant.
+ * Rendu en HTML + CSS (aucune dépendance, aucune librairie de graphiques) : le
+ * texte garde sa vraie taille sur mobile et n'est jamais étiré, ce qui était le
+ * défaut de l'ancien rendu SVG déformé.
  *
- * ACCESSIBILITÉ :
- * - l'information n'est jamais portée par la couleur seule : chaque barre a une
- *   étiquette de valeur, et un tableau de données complet est rendu sous le
- *   graphique pour les lecteurs d'écran ;
- * - `<figure>` + `<figcaption>` + `role="img"` + `<title>`/`desc` ;
- * - si tous les buckets sont à zéro, un état « aucun scan » explicite est
- *   affiché plutôt qu'un graphique vide sans explication.
+ * LECTURE : échelle verticale à graduations entières, pic mis en évidence avec sa
+ * valeur, détail de chaque jour au survol. Les couleurs viennent de la palette du
+ * tableau de bord (`--d-primary`).
+ *
+ * ACCESSIBILITÉ : le graphique est une image décrite (nom + résumé), l'information
+ * ne repose jamais sur la couleur seule, et un tableau complet des valeurs est
+ * disponible dessous. Les colonnes sont masquées aux lecteurs d'écran : le tableau
+ * est leur équivalent.
  */
-
-const VIEW_WIDTH = 720
-const VIEW_HEIGHT = 200
-const PADDING = { top: 16, right: 8, bottom: 8, left: 8 }
-const MIN_BAR_WIDTH = 3
 
 export type ScanChartProps = {
   series: ScanPoint[]
-  /** Libellé du graphique, utilisé comme titre accessible. */
+  /** Libellé du graphique, utilisé comme nom accessible. */
   label: string
   /** Formatteur de date pour les étiquettes d'axe. */
   formatBucket: (bucketStart: string) => string
@@ -36,12 +32,11 @@ function formatCount(value: number): string {
   return new Intl.NumberFormat('fr-FR').format(value)
 }
 
-function buildPath(points: Array<{ x: number; y: number }>): string {
-  return points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x} ${point.y}`).join(' ')
+function scansLabel(count: number): string {
+  return `${formatCount(count)} scan${count > 1 ? 's' : ''}`
 }
 
 export function ScanChart({ series, label, formatBucket }: ScanChartProps) {
-  const titleId = useId()
   const descId = useId()
 
   const maxScans = series.reduce((max, point) => Math.max(max, point.scans), 0)
@@ -55,81 +50,75 @@ export function ScanChart({ series, label, formatBucket }: ScanChartProps) {
     )
   }
 
-  const innerWidth = VIEW_WIDTH - PADDING.left - PADDING.right
-  const innerHeight = VIEW_HEIGHT - PADDING.top - PADDING.bottom
-  const slot = innerWidth / series.length
-  const barWidth = Math.max(MIN_BAR_WIDTH, slot - 4)
-  const baseline = PADDING.top + innerHeight
+  const { top, ticks } = niceScale(maxScans)
+  const peakIndex = series.findIndex((point) => point.scans === maxScans)
 
-  const linePoints = series.map((point, index) => {
-    const height = maxScans > 0 ? (point.scans / maxScans) * innerHeight : 0
-    return {
-      x: PADDING.left + slot * index + slot / 2,
-      y: baseline - height,
-      height,
-      point,
-    }
-  })
+  // Étiquettes d'axe espacées pour ne jamais se chevaucher : les libellés
+  // hebdomadaires (« sem. 01 oct. ») sont plus larges que les jours.
+  const widestLabel = formatBucket(series[0].bucketStart).length
+  const maxLabels = widestLabel > 8 ? 5 : 8
+  const labelStride = Math.max(1, Math.ceil(series.length / maxLabels))
 
-  // Une étiquette d'axe tous les ~8 buckets : au-delà, le texte se chevauche.
-  const labelStride = Math.max(1, Math.ceil(series.length / 8))
   const summary = `${formatCount(total)} scans au total sur la période, pic de ${formatCount(maxScans)} scans sur un intervalle.`
 
   return (
     <figure className="taggo-scan-chart">
-      <svg
-        className="taggo-scan-chart__svg"
-        viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
-        preserveAspectRatio="none"
+      <div
+        className="taggo-scan-chart__plot"
         role="img"
-        aria-labelledby={titleId}
+        aria-label={label}
         aria-describedby={descId}
       >
-        <title id={titleId}>{label}</title>
+        <div className="taggo-scan-chart__grid" aria-hidden="true">
+          {ticks.map((tick) => (
+            <div
+              key={tick}
+              className="taggo-scan-chart__gridline"
+              style={{ bottom: `${(tick / top) * 100}%` }}
+            >
+              <span>{formatCount(tick)}</span>
+            </div>
+          ))}
+        </div>
 
-        <line
-          className="taggo-scan-chart__baseline"
-          x1={PADDING.left}
-          y1={baseline}
-          x2={VIEW_WIDTH - PADDING.right}
-          y2={baseline}
-        />
+        <div className="taggo-scan-chart__bars" aria-hidden="true">
+          {series.map((point, index) => {
+            const percent = (point.scans / top) * 100
+            const position =
+              index < series.length * 0.15 ? 'start' : index > series.length * 0.85 ? 'end' : 'middle'
 
-        <path
-          className="taggo-scan-chart__line"
-          d={buildPath(linePoints.map(({ x, y }) => ({ x, y })))}
-          fill="none"
-        />
+            return (
+              <div
+                key={point.bucketStart}
+                className="taggo-scan-chart__col"
+                data-position={position}
+                style={{ '--h': percent } as CSSProperties}
+              >
+                <span
+                  className="taggo-scan-chart__bar"
+                  data-peak={index === peakIndex ? 'true' : undefined}
+                  data-empty={point.scans === 0 ? 'true' : undefined}
+                />
+                {index === peakIndex ? (
+                  <span className="taggo-scan-chart__peak">{formatCount(point.scans)}</span>
+                ) : null}
+                <span className="taggo-scan-chart__tip">
+                  {`${formatBucket(point.bucketStart)} : ${scansLabel(point.scans)}`}
+                </span>
+                {index % labelStride === 0 ? (
+                  <span className="taggo-scan-chart__tick">{formatBucket(point.bucketStart)}</span>
+                ) : null}
+              </div>
+            )
+          })}
+        </div>
+      </div>
 
-        {linePoints.map(({ x, y, height, point }, index) => (
-          <g key={point.bucketStart}>
-            <rect
-              className="taggo-scan-chart__bar"
-              x={x - barWidth / 2}
-              y={y}
-              width={barWidth}
-              height={Math.max(height, height > 0 ? 2 : 0)}
-              rx={2}
-            />
-            <title>
-              {`${formatBucket(point.bucketStart)} : ${formatCount(point.scans)} scan${point.scans > 1 ? 's' : ''}`}
-            </title>
-            {index % labelStride === 0 ? (
-              <text className="taggo-scan-chart__tick" x={x} y={VIEW_HEIGHT - 1} textAnchor="middle">
-                {formatBucket(point.bucketStart)}
-              </text>
-            ) : null}
-          </g>
-        ))}
-      </svg>
-
-      {/* Légende visible ET description du graphique pour les lecteurs d'écran. */}
+      {/* Résumé visible ET description du graphique pour les lecteurs d'écran. */}
       <figcaption className="taggo-scan-chart__summary" id={descId}>
         {summary}
       </figcaption>
 
-      {/* Équivalent textuel complet : l'information ne repose jamais sur la
-          couleur ni sur la seule lecture du graphique. */}
       <details className="taggo-scan-chart__table">
         <summary>Voir les valeurs</summary>
         <table>
