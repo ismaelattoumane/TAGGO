@@ -1,94 +1,211 @@
-/* ÉTAPE 11 — Graphique d'évolution des scans.
+/* Graphique d'évolution des scans.
  *
- * Palette strictement identique au reste du projet (variables defined in
- * index.css). Aucune couleur n'est introduite ici, aucune dépendance externe,
- * et l'information n'est jamais portée par la couleur seule : le tableau de
- * valeurs est toujours disponible sous le graphique.
- */
+ * Palette du tableau de bord (`--d-*`), aucune librairie. Le rendu est en HTML :
+ * le texte garde sa taille réelle sur tous les écrans. */
 
 .taggo-scan-chart {
+  --chart-accent: var(--d-primary, #e0566b);
+  --chart-muted: var(--d-muted, #6b6d85);
+  --chart-line: var(--d-line, rgba(43, 45, 66, 0.1));
+  --chart-navy: var(--d-navy, #2b2d42);
   margin: 0;
 }
 
 .taggo-scan-chart__empty {
   margin: 0;
-  padding: 24px 16px;
+  padding: 28px 16px;
   text-align: center;
-  color: var(--muted, #6d597a);
-  background: var(--panel, #fffaf8);
-  border: 1px dashed var(--border, #d6a7b2);
-  border-radius: 12px;
+  color: var(--chart-muted);
+  background: var(--d-bg, #f6f4f7);
+  border: 1px dashed var(--chart-line);
+  border-radius: 14px;
 }
 
-.taggo-scan-chart__svg {
-  display: block;
-  width: 100%;
-  /* Hauteur fixe pour rester lisible sur desktop, mais le SVG se met à
-     l'échelle horizontalement sur mobile (viewBox + width: 100%). */
+/* Zone de tracé : marge gauche pour les graduations, marge basse pour les dates. */
+.taggo-scan-chart__plot {
+  position: relative;
   height: 200px;
-  overflow: visible;
+  margin: 28px 4px 40px 40px;
 }
 
-.taggo-scan-chart__baseline {
-  stroke: var(--border, #d6a7b2);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
+.taggo-scan-chart__gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--chart-line);
 }
 
-.taggo-scan-chart__line {
-  stroke: var(--brand, #6f2da8);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
+.taggo-scan-chart__gridline:first-child {
+  border-top-style: solid;
+}
+
+.taggo-scan-chart__gridline span {
+  position: absolute;
+  right: 100%;
+  margin-right: 8px;
+  transform: translateY(-50%);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--chart-muted);
+}
+
+.taggo-scan-chart__bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: stretch;
+  gap: clamp(2px, 0.5%, 6px);
+}
+
+.taggo-scan-chart__col {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
 }
 
 .taggo-scan-chart__bar {
-  fill: var(--brand, #6f2da8);
+  display: block;
+  width: 100%;
+  max-width: 36px;
+  height: calc(var(--h) * 1%);
+  min-height: 3px;
+  border-radius: 8px 8px 3px 3px;
+  background: linear-gradient(
+    180deg,
+    var(--chart-accent),
+    color-mix(in srgb, var(--chart-accent) 55%, #ffffff)
+  );
+  opacity: 0.8;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+/* Un jour sans scan reste visible (continuité de l'axe) mais discret. */
+.taggo-scan-chart__bar[data-empty='true'] {
+  background: var(--chart-line);
+  opacity: 1;
+  border-radius: 2px;
+}
+
+.taggo-scan-chart__bar[data-peak='true'] {
+  opacity: 1;
+}
+
+.taggo-scan-chart__col:hover .taggo-scan-chart__bar:not([data-empty='true']) {
+  opacity: 1;
+  transform: translateY(-2px);
+}
+
+/* Valeur du pic, toujours visible : l'œil sait où regarder. */
+.taggo-scan-chart__peak {
+  position: absolute;
+  bottom: calc(var(--h) * 1% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--chart-accent);
+}
+
+/* Détail d'un jour, au survol ou au toucher. */
+.taggo-scan-chart__tip {
+  position: absolute;
+  bottom: calc(var(--h) * 1% + 28px);
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--chart-navy);
+  color: #ffffff;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.taggo-scan-chart__col[data-position='start'] .taggo-scan-chart__tip {
+  left: 0;
+  transform: none;
+}
+
+.taggo-scan-chart__col[data-position='end'] .taggo-scan-chart__tip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.taggo-scan-chart__col:hover .taggo-scan-chart__tip {
+  opacity: 1;
 }
 
 .taggo-scan-chart__tick {
-  fill: var(--muted, #6d597a);
-  font-size: 10px;
-  font-family: inherit;
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.72rem;
+  white-space: nowrap;
+  color: var(--chart-muted);
+}
+
+.taggo-scan-chart__summary {
+  margin-top: 4px;
+  font-size: 0.85rem;
+  color: var(--chart-muted);
 }
 
 .taggo-scan-chart__table {
   margin-top: 12px;
 }
 
-.taggo-scan-chart__summary {
-  font-size: 13px;
-  color: var(--muted, #6d597a);
-}
-
 .taggo-scan-chart__table summary {
   cursor: pointer;
-  font-size: 14px;
-  color: var(--brand, #6f2da8);
+  font-size: 0.9rem;
+  color: var(--chart-accent);
 }
 
 .taggo-scan-chart__table table {
   width: 100%;
   margin-top: 8px;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 0.9rem;
 }
 
 .taggo-scan-chart__caption {
   text-align: left;
   padding-bottom: 4px;
-  color: var(--muted, #6d597a);
+  color: var(--chart-muted);
 }
 
 .taggo-scan-chart__table th,
 .taggo-scan-chart__table td {
   padding: 6px 8px;
-  border-bottom: 1px solid var(--border, #d6a7b2);
+  border-bottom: 1px solid var(--chart-line);
   text-align: left;
 }
 
-@media (max-width: 720px) {
-  .taggo-scan-chart__svg {
-    height: 160px;
+@media (max-width: 520px) {
+  .taggo-scan-chart__plot {
+    height: 170px;
+    margin-left: 32px;
+  }
+
+  .taggo-scan-chart__tick {
+    font-size: 0.68rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .taggo-scan-chart__bar,
+  .taggo-scan-chart__tip {
+    transition: none;
   }
 }
 
@@ -100,15 +217,15 @@
 }
 
 .taggo-analytics h3 {
-  margin: 24px 0 8px;
-  font-size: 16px;
+  margin: 28px 0 4px;
+  font-size: 1rem;
 }
 
 .taggo-analytics__recent {
   margin: 0;
   padding-left: 20px;
-  font-size: 14px;
-  color: var(--muted, #6d597a);
+  font-size: 0.9rem;
+  color: var(--d-muted, #6b6d85);
 }
 
 .taggo-analytics__recent li + li {
@@ -118,7 +235,7 @@
 .taggo-analytics__note {
   margin-top: 24px;
   padding-top: 12px;
-  border-top: 1px solid var(--border, #d6a7b2);
-  font-size: 13px;
-  color: var(--muted, #6d597a);
+  border-top: 1px solid var(--d-line, rgba(43, 45, 66, 0.1));
+  font-size: 0.8rem;
+  color: var(--d-muted, #6b6d85);
 }

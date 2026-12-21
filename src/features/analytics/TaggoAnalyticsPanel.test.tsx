@@ -223,4 +223,58 @@ describe('graphique', () => {
     expect(chart).toHaveAccessibleName(/Évolution des scans de TGG-ABCD234/)
     expect(chart).toHaveAccessibleDescription(/3 scans au total/)
   })
+
+  it('met le pic en évidence et affiche une échelle à graduations entières', () => {
+    const { container } = render(
+      <ScanChart
+        series={[
+          { bucketStart: '2026-10-01T00:00:00+00:00', scans: 4 },
+          { bucketStart: '2026-10-02T00:00:00+00:00', scans: 0 },
+          { bucketStart: '2026-10-03T00:00:00+00:00', scans: 7 },
+        ]}
+        label="Évolution des scans"
+        formatBucket={(value) => value.slice(8, 10)}
+      />,
+    )
+
+    // Le pic (7 scans) est la seule barre marquée, et sa valeur est écrite dessus.
+    const peaks = container.querySelectorAll('[data-peak="true"]')
+    expect(peaks).toHaveLength(1)
+    expect(container.querySelector('.taggo-scan-chart__peak')).toHaveTextContent('7')
+
+    // 7 → graduations 0, 2, 4, 6, 8 : uniquement des entiers.
+    const ticks = Array.from(container.querySelectorAll('.taggo-scan-chart__gridline span')).map(
+      (node) => node.textContent,
+    )
+    expect(ticks).toEqual(['0', '2', '4', '6', '8'])
+  })
+
+  it('garde un jour sans scan visible, sans le confondre avec un scan', () => {
+    const { container } = render(
+      <ScanChart
+        series={[
+          { bucketStart: '2026-10-01T00:00:00+00:00', scans: 0 },
+          { bucketStart: '2026-10-02T00:00:00+00:00', scans: 2 },
+        ]}
+        label="Évolution des scans"
+        formatBucket={(value) => value.slice(8, 10)}
+      />,
+    )
+
+    expect(container.querySelectorAll('[data-empty="true"]')).toHaveLength(1)
+    expect(screen.getByText('01 : 0 scan')).toBeInTheDocument()
+    expect(screen.getByText('02 : 2 scans')).toBeInTheDocument()
+  })
+
+  it('n’affiche jamais plus de 8 dates sur l’axe, quelle que soit la période', () => {
+    const series = Array.from({ length: 90 }, (_, index) => ({
+      bucketStart: `2026-07-${String((index % 28) + 1).padStart(2, '0')}T00:00:00+00:00`,
+      scans: index % 5,
+    }))
+    const { container } = render(
+      <ScanChart series={series} label="Évolution" formatBucket={(value) => value.slice(5, 10)} />,
+    )
+
+    expect(container.querySelectorAll('.taggo-scan-chart__tick').length).toBeLessThanOrEqual(8)
+  })
 })
