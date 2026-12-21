@@ -1,0 +1,55 @@
+name: Régénérer supabase/schema.sql
+
+# Lancement MANUEL uniquement (onglet Actions → « Régénérer supabase/schema.sql »).
+#
+# Pourquoi : supabase/schema.sql est un instantané GÉNÉRÉ (PostgreSQL 17, dans
+# Docker), jamais écrit à la main. Les runners GitHub ont Docker : on n'a donc pas
+# besoin de l'installer sur un poste. Le workflow exécute exactement les commandes
+# du projet (db:stack:up, puis db:schema) et publie le fichier en artefact.
+#
+# Rien n'est poussé automatiquement : on télécharge l'artefact, on le copie dans
+# supabase/schema.sql, puis on le relit et on le committe comme toute modification.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    name: Générer schema.sql depuis les migrations
+    runs-on: ubuntu-latest
+    env:
+      # Le rejeu est destructif : il n'est autorisé que sur une pile « taggo_test_* ».
+      TAGGO_STACK_NAME: taggo_test_ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Démarrer la pile Supabase locale (PostgreSQL 17)
+        run: npm run db:stack:up
+
+      - name: Régénérer supabase/schema.sql
+        run: npm run db:schema
+
+      - name: Vérifier que le fichier correspond aux migrations
+        run: npm run db:schema:check
+
+      - name: Vérifier que le fichier est rejouable sur une base neuve
+        run: npm run db:schema:replay
+
+      - name: Publier schema.sql
+        uses: actions/upload-artifact@v4
+        with:
+          name: schema-sql
+          path: supabase/schema.sql
+          if-no-files-found: error
