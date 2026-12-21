@@ -224,8 +224,11 @@ describe('retour de Stripe (étape 9)', () => {
   it('n’affiche aucun statut de commande payée après le retour Stripe', async () => {
     renderApp('/checkout/success?session_id=cs_test_123')
 
-    expect(await screen.findByRole('heading', { name: 'Paiement envoyé à Stripe' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Merci pour votre commande' })).toBeInTheDocument()
     expect(screen.getByText('cs_test_123')).toBeInTheDocument()
+    // L'étape suivante du client est proposée, sans jargon technique.
+    expect(screen.getByRole('link', { name: 'Voir mes commandes' })).toHaveAttribute('href', '/dashboard/orders')
+    expect(screen.queryByText(/signature|webhook|événement Stripe/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/commande payée/i)).not.toBeInTheDocument()
     expect(screen.queryByText('paid')).not.toBeInTheDocument()
     expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe(

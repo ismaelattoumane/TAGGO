@@ -151,6 +151,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
+/** Comme `useAuth`, mais renvoie `null` hors `AuthProvider` : pour la navigation publique. */
+export function useOptionalAuth() {
+  return useContext(AuthContext)
+}
+
 export function useAuth() {
   const context = useContext(AuthContext)
 

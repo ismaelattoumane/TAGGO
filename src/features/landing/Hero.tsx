@@ -29,7 +29,7 @@ export function Hero() {
         <p className="taggo-hero__subtext">{subtext}</p>
         <div className="taggo-hero__actions">
           <Link
-            to="/register"
+            to="/shop"
             className="taggo-button taggo-button--primary"
           >
             {primaryCta}

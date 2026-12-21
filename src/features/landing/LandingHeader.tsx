@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useOptionalAuth } from '../../context/AuthContext'
 import { TaggoWordmark } from './TaggoWordmark'
 import './LandingHeader.css'
 
@@ -15,9 +16,10 @@ const NAV_LINKS: HeaderLink[] = [
   { label: 'Personnalisation', href: '#customization' },
   { label: 'Sécurité', href: '#security' },
   { label: 'FAQ', href: '#faq' },
+  { label: 'Boutique', href: '/shop' },
 ]
 
-const DEFAULT_CTA: HeaderLink = { label: 'Créer mon TAGGO', href: '/register' }
+const DEFAULT_CTA: HeaderLink = { label: 'Commander mon TAGGO', href: '/shop' }
 
 /** Distance (px) sous laquelle la section témoin déclenche l'apparition de l'en-tête. */
 const REVEAL_OFFSET = 72
@@ -106,6 +108,17 @@ export function LandingHeader({
   const [blocked, setBlocked] = useState(false)
   const overlay = variant === 'overlay'
 
+  // Lien de compte adapté à la session : « Connexion » pour un visiteur, « Mon
+  // compte » pour un client connecté. Rien tant que la session n'est pas lue :
+  // un client connecté ne doit pas voir « Connexion » clignoter.
+  const auth = useOptionalAuth()
+  const accountLink: HeaderLink | null =
+    !auth || auth.loading
+      ? null
+      : auth.user
+        ? { label: 'Mon compte', href: '/dashboard' }
+        : { label: 'Connexion', href: '/login' }
+
   // L'en-tête de la landing reste masqué tant que la section témoin n'est pas
   // atteinte : le hero marine reste dégagé, la navigation apparaît ensuite.
   // La position est lue au scroll (et non via un seuil d'intersection) pour
@@ -184,11 +197,26 @@ export function LandingHeader({
         </nav>
 
         <div className="taggo-landing-header__actions">
+          {accountLink ? (
+            <Link to={accountLink.href} className="taggo-landing-header__account">
+              {accountLink.label}
+            </Link>
+          ) : null}
           <Link
             to={cta.href}
             className="taggo-button taggo-button--primary taggo-landing-header__cta"
           >
             {cta.label}
+            {cta.href === '/cart' && cartCount ? (
+              <>
+                <span className="taggo-landing-header__badge" aria-hidden="true">
+                  {cartCount}
+                </span>
+                <span className="visually-hidden">
+                  , {cartCount} {cartCount > 1 ? 'articles' : 'article'} au panier
+                </span>
+              </>
+            ) : null}
           </Link>
         </div>
 
@@ -222,12 +250,31 @@ export function LandingHeader({
               badge={link.href === '/cart' ? cartCount : undefined}
             />
           ))}
+          {accountLink ? (
+            <Link
+              to={accountLink.href}
+              className="taggo-landing-header__mobile-link"
+              onClick={closeMenu}
+            >
+              {accountLink.label}
+            </Link>
+          ) : null}
           <Link
             to={cta.href}
             className="taggo-button taggo-button--primary taggo-landing-header__mobile-cta"
             onClick={closeMenu}
           >
             {cta.label}
+            {cta.href === '/cart' && cartCount ? (
+              <>
+                <span className="taggo-landing-header__badge" aria-hidden="true">
+                  {cartCount}
+                </span>
+                <span className="visually-hidden">
+                  , {cartCount} {cartCount > 1 ? 'articles' : 'article'} au panier
+                </span>
+              </>
+            ) : null}
           </Link>
         </nav>
       </div>

@@ -126,7 +126,7 @@ export function TaggoAnalyticsPanel({ qrId, publicId }: TaggoAnalyticsPanelProps
               <strong>{formatCount(stats.total)}</strong>
             </article>
             <article className="stat-card">
-              <span>Aujourd’hui (UTC)</span>
+              <span>Aujourd’hui</span>
               <strong>{formatCount(stats.today)}</strong>
             </article>
             <article className="stat-card">
@@ -161,7 +161,8 @@ export function TaggoAnalyticsPanel({ qrId, publicId }: TaggoAnalyticsPanelProps
 
           <p className="taggo-analytics__note">
             Seuls le TAGGO et la date du scan sont enregistrés. Aucune adresse IP,
-            aucun appareil et aucun profil de visiteur n&apos;est conservé.
+            aucun appareil et aucun profil de visiteur n&apos;est conservé. Les jours sont
+            comptés en heure UTC.
           </p>
         </>
       ) : null}

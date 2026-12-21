@@ -1,3 +1,4 @@
+import { AuthShell } from '../features/auth/AuthShell'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -65,10 +66,8 @@ export function LoginPage() {
   }
 
   return (
-    <main className="auth-shell">
-      <section className="auth-panel">
+    <AuthShell>
         <div className="brand-block">
-          <span className="brand-mark">TAGGO</span>
           <h1>Connexion</h1>
         </div>
 
@@ -152,8 +151,7 @@ export function LoginPage() {
         <p className="auth-link">
           Pas encore inscrit ? <Link to="/register">Créer un compte</Link>
         </p>
-      </section>
-    </main>
+    </AuthShell>
   )
 }
 

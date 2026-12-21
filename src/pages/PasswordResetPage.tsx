@@ -1,3 +1,4 @@
+import { AuthShell } from '../features/auth/AuthShell'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
@@ -47,10 +48,8 @@ export function PasswordResetPage() {
   }
 
   return (
-    <main className="auth-shell">
-      <section className="auth-panel">
+    <AuthShell>
         <div className="brand-block">
-          <span className="brand-mark">TAGGO</span>
           <h1>Mot de passe oublié</h1>
         </div>
 
@@ -95,7 +94,6 @@ export function PasswordResetPage() {
         <p className="auth-link">
           <Link to="/login">Retour à la connexion</Link>
         </p>
-      </section>
-    </main>
+    </AuthShell>
   )
 }

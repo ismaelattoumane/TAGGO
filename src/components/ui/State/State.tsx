@@ -21,7 +21,7 @@ type EmptyStateProps = HTMLAttributes<HTMLDivElement> & {
   action?: ReactNode
 }
 
-/** TAGGO EmptyState — normalise le "Aucun QR code trouvé" du dashboard. */
+/** TAGGO EmptyState — normalise le "Aucun TAGGO trouvé" du dashboard. */
 export function EmptyState({ title, description, action, ...rest }: EmptyStateProps) {
   const { className, ...attrs } = rest
   return (

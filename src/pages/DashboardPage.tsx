@@ -157,7 +157,7 @@ export function DashboardPage() {
               <p role="alert" className="form-error">{loadError}</p>
             ) : filteredQrList.length === 0 ? (
               <EmptyState
-                title={search || filter !== 'all' ? 'Aucun résultat' : 'Aucun QR code trouvé'}
+                title={search || filter !== 'all' ? 'Aucun résultat' : 'Aucun TAGGO trouvé'}
                 description={search || filter !== 'all' ? 'Modifiez votre recherche ou votre filtre.' : 'Créez votre premier QR TAGGO pour commencer.'}
                 action={
                   search || filter !== 'all' ? (
