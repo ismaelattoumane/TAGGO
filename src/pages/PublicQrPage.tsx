@@ -69,7 +69,7 @@ export function PublicQrPage() {
     const previousRobots = robots?.getAttribute('content')
     robots?.setAttribute('content', 'index, follow')
     return () => {
-      document.title = 'TAGGO — Gestion des QR codes'
+      document.title = 'TAGGO — Le T-shirt qui connecte le physique au numérique'
       if (previousRobots) robots?.setAttribute('content', previousRobots)
     }
   }, [profile])
@@ -160,7 +160,7 @@ export function PublicQrPage() {
           <Alert type="error">
             Ce code n'existe pas ou n'est plus actif. Vérifiez que l'identifiant public est correct.
           </Alert>
-          <a href={`${import.meta.env.BASE_URL}login`} className="primary-button" style={{ textDecoration: 'none', display: 'inline-block' }}>
+          <a href={import.meta.env.BASE_URL} className="primary-button" style={{ textDecoration: 'none', display: 'inline-block' }}>
             Retourner à l'accueil
           </a>
         </section>

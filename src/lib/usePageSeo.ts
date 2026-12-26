@@ -15,7 +15,7 @@ const CANONICAL_LINK_ID = 'taggo-canonical-link'
 
 const SITE_NAME = 'TAGGO'
 /** Image sociale par défaut : un logo local, aucune URL externe inventée. */
-const DEFAULT_OG_IMAGE_PATH = '/logo/logo.svg'
+const DEFAULT_OG_IMAGE_PATH = '/android-chrome-512x512.png'
 
 export type PageSeo = {
   title: string
