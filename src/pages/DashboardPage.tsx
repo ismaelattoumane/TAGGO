@@ -67,7 +67,7 @@ export function DashboardPage() {
               {user?.email ?? 'Utilisateur'}
             </p>
           </div>
-          <Link to="/dashboard/qr/new" className="primary-button">Créer un TAGGO</Link>
+          <Link to="/activate" className="primary-button">Activer un TAGGO</Link>
         </header>
 
         <div className="stats-grid">
@@ -99,10 +99,6 @@ export function DashboardPage() {
             <h2 id="quick-actions-title">Gérer votre espace</h2>
           </div>
           <div className="quick-actions__links">
-            <Link to="/dashboard/qr/new" className="quick-action">
-              <strong>Créer un TAGGO</strong>
-              <span>Ajouter un nouveau QR code</span>
-            </Link>
             <Link to="/activate" className="quick-action">
               <strong>Activer un TAGGO</strong>
               <span>Lier un TAGGO à votre compte</span>
@@ -158,15 +154,15 @@ export function DashboardPage() {
             ) : filteredQrList.length === 0 ? (
               <EmptyState
                 title={search || filter !== 'all' ? 'Aucun résultat' : 'Aucun TAGGO trouvé'}
-                description={search || filter !== 'all' ? 'Modifiez votre recherche ou votre filtre.' : 'Créez votre premier QR TAGGO pour commencer.'}
+                description={search || filter !== 'all' ? 'Modifiez votre recherche ou votre filtre.' : 'Activez un TAGGO reçu, ou commandez-en un dans la boutique.'}
                 action={
                   search || filter !== 'all' ? (
                     <button type="button" className="ghost-button" onClick={() => { setSearch(''); setFilter('all') }}>
                       Réinitialiser
                     </button>
                   ) : (
-                    <Link to="/dashboard/qr/new" className="primary-button">
-                      Créer le premier
+                    <Link to="/shop" className="primary-button">
+                      Découvrir la boutique
                     </Link>
                   )
                 }

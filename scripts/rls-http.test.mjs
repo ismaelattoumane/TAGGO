@@ -240,26 +240,23 @@ async function main() {
   )
 
   section('2 — F4 : le cycle de vie ne s’écrit pas en direct')
-  const created = await request(`${REST}/qr_codes`, {
+  const refused = await request(`${REST}/qr_codes`, {
     method: 'POST',
     token: owner.token,
-    body: {
-      owner_id: owner.userId,
-      public_id: publicId,
-      title: 'TAGGO e2e',
-      destination_url: 'https://example.com/e2e',
-      is_public: false,
-      lifecycle_status: 'activated',
-    },
+    body: { owner_id: owner.userId, public_id: publicId, lifecycle_status: 'activated' },
   })
-  check('un client peut créer son TAGGO (draft, non public)', created.status === 201, `HTTP ${created.status} ${created.text.slice(0, 160)}`)
-  // PostgREST renvoie un tableau pour un INSERT, sauf `Prefer: return=single`.
-  const qrId = Array.isArray(created.json) ? created.json[0]?.id : created.json?.id
+  check('un client ne peut pas créer de TAGGO', refused.status === 403, `HTTP ${refused.status}`)
 
-  if (!qrId) {
-    console.error('\n  impossible de poursuivre : aucun TAGGO créé.')
-    process.exit(1)
-  }
+  // La suite a besoin d'un TAGGO possédé : il est posé côté serveur, comme le
+  // ferait l'attribution après paiement.
+  const qrId = randomUUID()
+  execFileSync('docker', [
+    'exec', '-i', PG_CONTAINER, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'postgres',
+    '-v', `qr_id=${qrId}`, '-v', `owner_id=${owner.userId}`, '-v', `public_id=${publicId}`,
+  ], {
+    input: `insert into public.qr_codes (id, owner_id, public_id, status, lifecycle_status, is_public, title, destination_url)
+      values (:'qr_id'::uuid, :'owner_id'::uuid, :'public_id', 'draft', 'activated', false, 'TAGGO e2e', 'https://example.com/e2e');`,
+  })
 
   const directLifecycle = await request(`${REST}/qr_codes?public_id=eq.${publicId}`, {
     method: 'PATCH',
