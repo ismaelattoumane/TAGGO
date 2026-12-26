@@ -2,7 +2,7 @@
 
 ## Description
 
-TAGGO est une application de gestion de QR codes publics pour marques et collections. Le MVP permet de créer, éditer et suivre des codes TAGGO, de sécuriser l’accès côté dashboard, et d’afficher une page publique filtrée selon le statut du QR.
+TAGGO est une application de gestion de QR codes publics pour marques et collections. Les TAGGO sont créés côté serveur (stock) et attribués après paiement ; le client les active, les configure et les suit, de sécuriser l’accès côté dashboard, et d’afficher une page publique filtrée selon le statut du QR.
 
 ## Stack
 
