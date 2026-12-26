@@ -30,7 +30,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-router-dom": "^7.18.3",
+    "react-router-dom": "^7.18.8",
     "stripe": "^18.5.0",
     "three": "^0.186.0"
   },
@@ -50,7 +50,7 @@
     "oxlint": "^1.79.0",
     "supabase": "^2.116.0",
     "typescript": "~6.0.2",
-    "vite": "^8.2.2",
+    "vite": "^8.4.6",
     "vitest": "^4.1.11"
   }
 }
