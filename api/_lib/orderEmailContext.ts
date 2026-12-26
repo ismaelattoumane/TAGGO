@@ -60,7 +60,7 @@ export async function loadOrderEmailContext(
   const { data, error } = await client
     .from('orders')
     .select(
-      'id, customer_id, subtotal_cents, currency, order_items(quantity, unit_price_cents, line_total_cents, product_type, product(name), variant(size, color))',
+      'id, customer_id, subtotal_cents, currency, order_items(quantity, unit_price_cents, line_total_cents, product_type, product:products(name), variant:product_variants(size, color))',
     )
     .eq('id', orderId)
     .maybeSingle()
