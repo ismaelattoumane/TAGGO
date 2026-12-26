@@ -1,12 +1,61 @@
 {
   "rewrites": [
-    { "source": "/api/stripe/:action", "destination": "/api/stripe" },
-    { "source": "/api/subscriptions/:action", "destination": "/api/subscriptions" },
-    { "source": "/api/analytics/:action", "destination": "/api/analytics" },
-    { "source": "/sitemap.xml", "destination": "/api/sitemap" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/api/stripe/:action",
+      "destination": "/api/stripe"
+    },
+    {
+      "source": "/api/subscriptions/:action",
+      "destination": "/api/subscriptions"
+    },
+    {
+      "source": "/api/analytics/:action",
+      "destination": "/api/analytics"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
   ],
   "crons": [
-    { "path": "/api/cron/reconcile-paid-orders", "schedule": "0 8 * * *" }
+    {
+      "path": "/api/cron/reconcile-paid-orders",
+      "schedule": "0 8 * * *"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000"
+        },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; script-src 'self' https://www.googletagmanager.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co https://*.google-analytics.com https://*.googletagmanager.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+        }
+      ]
+    }
   ]
 }
