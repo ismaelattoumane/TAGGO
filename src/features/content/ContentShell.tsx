@@ -8,7 +8,7 @@ const CONTENT_LINKS = [
   { label: 'À propos', href: '/about' },
 ]
 
-const CONTENT_CTA = { label: 'Créer mon TAGGO', href: '/register' }
+const CONTENT_CTA = { label: 'Commander mon TAGGO', href: '/shop' }
 
 /**
  * ÉTAPE 10 — En-tête des pages de contenu public.

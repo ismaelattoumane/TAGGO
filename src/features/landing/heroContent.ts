@@ -6,6 +6,6 @@ export const heroContent = {
   eyebrow: 'THE CONNECTED T-SHIRT',
   title: ['Ton T-shirt.', 'Ton identité.', 'Ton monde.'] as const,
   subtext: 'Un QR. Une expérience. Tout TAGGO.',
-  primaryCta: 'Créer mon TAGGO',
+  primaryCta: 'Commander mon TAGGO',
   secondaryCta: 'Découvrir comment ça marche',
 } as const

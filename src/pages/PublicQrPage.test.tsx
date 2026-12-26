@@ -215,7 +215,7 @@ describe('page publique — TAGGO expiré', () => {
 
     renderPublicPage()
 
-    expect(await screen.findByRole('heading', { name: 'QR introuvable' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'TAGGO introuvable' })).toBeInTheDocument()
   })
 })
 
@@ -280,6 +280,6 @@ describe('page publique — TAGGO sans abonnement', () => {
 
     renderPublicPage()
 
-    expect(await screen.findByRole('heading', { name: 'QR introuvable' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'TAGGO introuvable' })).toBeInTheDocument()
   })
 })

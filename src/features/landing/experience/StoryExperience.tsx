@@ -123,7 +123,7 @@ export function StoryExperience({ onReady }: StoryExperienceProps) {
               return (
                 <div key={line.id} data-xp="line" className="tg-xp__line">
                   <p className="tg-xp__big">{C.cta.title}</p>
-                  <Link className="tg-xp__btn tg-xp__btn--primary tg-xp__cta" to="/register">
+                  <Link className="tg-xp__btn tg-xp__btn--primary tg-xp__cta" to="/shop">
                     {C.cta.button}
                   </Link>
                   <small className="tg-xp__note">{C.cta.note}</small>

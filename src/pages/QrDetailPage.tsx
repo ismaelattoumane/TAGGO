@@ -54,7 +54,7 @@ export function QrDetailPage() {
   useEffect(() => {
     const load = async () => {
       if (!qrId) {
-        setMessage('QR non trouvé.')
+        setMessage('TAGGO introuvable.')
         setLoading(false)
         return
       }
@@ -78,7 +78,7 @@ export function QrDetailPage() {
         setBio(publicProfile?.bio ?? '')
         setProfileUrl(publicProfile?.profileUrl ?? '')
       } catch {
-        setMessage('Impossible de charger ce QR pour le moment.')
+        setMessage('Impossible de charger ce TAGGO pour le moment.')
       }
       setLoading(false)
     }
@@ -140,7 +140,7 @@ export function QrDetailPage() {
         setMessage('Erreur lors de la sauvegarde.')
       }
     } catch {
-      setMessage('Impossible de sauvegarder ce QR pour le moment.')
+      setMessage('Impossible de sauvegarder ce TAGGO pour le moment.')
     } finally {
       setSaving(false)
     }
@@ -150,7 +150,7 @@ export function QrDetailPage() {
     if (!qrId) return
 
     if (await qrRepository.remove(qrId, user?.id)) {
-      setMessage('QR supprimé avec succès.')
+      setMessage('TAGGO supprimé avec succès.')
       setTimeout(() => {
         navigate('/dashboard')
       }, 1000)
@@ -234,7 +234,7 @@ export function QrDetailPage() {
 
         <div className="auth-form detail-form">
           <label htmlFor="qr-title">
-            Nom du QR
+            Nom du TAGGO
             <input
               id="qr-title"
               name="qrTitle"

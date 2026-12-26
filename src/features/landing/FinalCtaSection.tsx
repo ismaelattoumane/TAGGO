@@ -28,10 +28,10 @@ export function FinalCtaSection() {
           <Reveal delay={300}>
             <div className="taggo-finalcta-actions">
               <Link
-                to="/register"
+                to="/shop"
                 className="taggo-button taggo-button--primary taggo-finalcta-button"
               >
-                Créer mon TAGGO
+                Commander mon TAGGO
               </Link>
               <a className="taggo-button taggo-button--ghost" href="#concept">
                 Découvrir TAGGO

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useOptionalCart } from '../context/CartContext'
 import { TaggoWordmark } from '../features/landing/TaggoWordmark'
 import '../styles/dashboard.css'
 
@@ -31,6 +32,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
+  const cartCount = useOptionalCart()?.itemCount ?? 0
 
   const isActive = (item: NavItem) => (item.match ? item.match(pathname) : pathname === item.href)
 
@@ -80,6 +82,16 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                 onClick={() => setMenuOpen(false)}
               >
                 {item.label}
+                {item.href === '/cart' && cartCount > 0 ? (
+                  <>
+                    <span className="nav-badge" aria-hidden="true">
+                      {cartCount}
+                    </span>
+                    <span className="visually-hidden">
+                      , {cartCount} {cartCount > 1 ? 'articles' : 'article'} au panier
+                    </span>
+                  </>
+                ) : null}
               </Link>
             )
           })}

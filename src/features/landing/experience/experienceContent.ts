@@ -20,7 +20,7 @@ export const EXPERIENCE_CONTENT = {
   } as Record<string, string>,
   cta: {
     title: 'Prêt à créer ton TAGGO ?',
-    button: 'Créer mon TAGGO',
+    button: 'Commander mon TAGGO',
     note: 'Ton T-shirt. Ton identité. Ton monde.',
   },
   controls: {

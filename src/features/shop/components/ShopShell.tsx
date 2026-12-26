@@ -5,10 +5,10 @@ import { useCart } from '../../../context/CartContext'
 const SHOP_LINKS = [
   { label: 'Accueil', href: '/' },
   { label: 'Boutique', href: '/shop' },
-  { label: 'Panier', href: '/cart' },
 ]
 
-const SHOP_CTA = { label: 'Créer mon TAGGO', href: '/register' }
+// Le panier est l'action principale de la boutique ; le badge indique son contenu.
+const SHOP_CTA = { label: 'Panier', href: '/cart' }
 
 /** Shop navigation — the landing header with shop links and a cart badge. */
 export function ShopHeader() {

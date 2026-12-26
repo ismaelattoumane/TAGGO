@@ -61,6 +61,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
 }
 
+/** Comme `useCart`, mais renvoie `null` hors `CartProvider` (navigation du tableau de bord). */
+export function useOptionalCart() {
+  return useContext(CartContext)
+}
+
 export function useCart() {
   const context = useContext(CartContext)
 
