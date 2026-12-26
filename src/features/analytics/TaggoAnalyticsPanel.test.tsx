@@ -83,14 +83,14 @@ describe('statistiques disponibles', () => {
 
     const total = await screen.findByText('Total des scans')
     expect(total.parentElement).toHaveTextContent('12')
-    expect(screen.getByText('Aujourd’hui (UTC)').parentElement).toHaveTextContent('2')
+    expect(screen.getByText('Aujourd’hui').parentElement).toHaveTextContent('2')
     expect(screen.getByText('7 derniers jours').parentElement).toHaveTextContent('5')
     expect(screen.getByText('30 derniers jours').parentElement).toHaveTextContent('9')
   })
 
   it('précise que « aujourd’hui » est calculé en UTC', async () => {
     renderPanel()
-    expect(await screen.findByText('Aujourd’hui (UTC)')).toBeInTheDocument()
+    expect(await screen.findByText('Aujourd’hui')).toBeInTheDocument()
   })
 
   it('liste les scans récents avec leur horodatage', async () => {

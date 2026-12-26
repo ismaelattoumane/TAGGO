@@ -18,8 +18,9 @@ const NAVIGATION: FooterLink[] = [
 ]
 
 const ACCOUNT: FooterLink[] = [
-  { label: 'Créer mon TAGGO', href: '/register' },
+  { label: 'Boutique', href: '/shop' },
   { label: 'Connexion', href: '/login' },
+  { label: 'Créer un compte', href: '/register' },
 ]
 
 /**

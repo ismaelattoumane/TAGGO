@@ -32,22 +32,28 @@ export function CheckoutSuccessPage() {
         <Container size="sm">
           <Section spacing="md">
             <Card as="section" className="shop-checkout__success">
-              <h1>Paiement envoyé à Stripe</h1>
+              <h1>Merci pour votre commande</h1>
               <Alert type="info">
-                La validation du paiement est en cours. Elle est confirmée par nos serveurs après
-                vérification de la signature de l’événement Stripe : tant qu’elle n’est pas
-                confirmée, aucune commande n’est marquée payée et aucun TAGGO n’est attribué.
+                Nous finalisons votre commande : la confirmation du paiement arrive en général en
+                quelques secondes. Votre TAGGO apparaît ensuite dans « Mes TAGGO », prêt à être
+                activé.
               </Alert>
-              <p className="shop-checkout__status">
-                Référence de session : <strong>{sessionId ?? 'non renseignée'}</strong>
-              </p>
+              {sessionId ? (
+                <p className="shop-checkout__status">
+                  Référence de paiement : <strong>{sessionId}</strong>
+                </p>
+              ) : null}
               <p className="shop-checkout__note">
-                Un TAGGO est attribué par exemplaire commandé, uniquement après confirmation du
-                paiement côté serveur.
+                Un TAGGO est attribué par exemplaire commandé, une fois le paiement confirmé.
               </p>
-              <Link className="taggo-button taggo-button--primary" to="/shop">
-                Retour à la boutique
-              </Link>
+              <div className="shop-checkout__actions">
+                <Link className="taggo-button taggo-button--primary" to="/dashboard/orders">
+                  Voir mes commandes
+                </Link>
+                <Link className="taggo-button taggo-button--ghost" to="/shop">
+                  Retour à la boutique
+                </Link>
+              </div>
             </Card>
           </Section>
         </Container>

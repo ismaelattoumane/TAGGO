@@ -1,3 +1,4 @@
+import { AuthShell } from '../features/auth/AuthShell'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -59,10 +60,8 @@ export function PasswordUpdatePage() {
   const showForm = mode === 'supabase' && !loading && Boolean(user)
 
   return (
-    <main className="auth-shell">
-      <section className="auth-panel">
+    <AuthShell>
         <div className="brand-block">
-          <span className="brand-mark">TAGGO</span>
           <h1>Nouveau mot de passe</h1>
         </div>
 
@@ -152,7 +151,6 @@ export function PasswordUpdatePage() {
         <p className="auth-link">
           <Link to="/login">Retour à la connexion</Link>
         </p>
-      </section>
-    </main>
+    </AuthShell>
   )
 }

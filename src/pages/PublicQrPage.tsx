@@ -156,7 +156,7 @@ export function PublicQrPage() {
       <main className="public-page">
         <section className="public-card public-state-card">
           <p className="public-kicker">TAGGO / PAGE PUBLIQUE</p>
-          <h1>QR introuvable</h1>
+          <h1>TAGGO introuvable</h1>
           <Alert type="error">
             Ce code n'existe pas ou n'est plus actif. Vérifiez que l'identifiant public est correct.
           </Alert>

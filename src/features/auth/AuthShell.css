@@ -1,0 +1,44 @@
+.auth-shell__stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 520px;
+}
+
+.auth-shell__brand {
+  display: inline-flex;
+  color: var(--taggo-navy, #0b1320);
+}
+
+.auth-shell__logo {
+  display: block;
+  height: 26px;
+  width: auto;
+}
+
+.auth-shell__stack .auth-panel {
+  max-width: none;
+}
+
+.auth-panel--centered {
+  text-align: center;
+}
+
+.auth-shell__back {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-text-muted, #6d597a);
+}
+
+.auth-shell__back a {
+  color: var(--color-primary, #6f2da8);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-shell__back a:hover,
+.auth-shell__back a:focus-visible {
+  text-decoration: underline;
+}
