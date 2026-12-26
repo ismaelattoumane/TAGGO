@@ -25,9 +25,6 @@ function App() {
   return (
     <AuthProvider>
       <CartProvider>
-        <div className="app-bar">
-          TAGGO
-        </div>
         <Outlet />
         <Analytics />
       </CartProvider>
