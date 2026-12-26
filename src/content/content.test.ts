@@ -310,13 +310,14 @@ describe('FAQ', () => {
     expect(faqText).toContain('[À COMPLÉTER — politique de retour]')
   })
 
-  it("ne présente pas l'abonnement comme définitif", () => {
+  it("décrit le renouvellement réel sans inventer de prix", () => {
     const subscription = FAQ_CATEGORIES.find((category) => category.id === 'dashboard')?.items.find(
       (item) => item.id === 'dashboard-abonnement',
     )
     expect(subscription).toBeDefined()
     expect(subscription?.answer.join(' ')).toMatch(/prix de l'abonnement/i)
-    expect(subscription?.answer.join(' ')).toMatch(/première année gratuite/i)
+    expect(subscription?.answer.join(' ')).toMatch(/première année de service est incluse/i)
+    expect(subscription?.answer.join(' ')).toContain('[À COMPLÉTER')
   })
 })
 

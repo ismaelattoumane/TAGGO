@@ -289,7 +289,7 @@ export const legalTermsDocument: ContentDocument = {
         },
         {
           kind: 'paragraph',
-          text: "Le titulaire du TAGGO peut, dans les limites des fonctionnalités disponibles, modifier la destination de son QR code et transférer son TAGGO à un autre compte selon les règles communiquées dans le dashboard. Les fonctionnalités exactes et leurs conditions d'utilisation sont précisées dans l'espace personnel.",
+          text: "Le titulaire du TAGGO peut, dans les limites des fonctionnalités disponibles, modifier la destination de son QR code. Le transfert d'un TAGGO vers un autre compte n'est pas disponible à ce jour. Les fonctionnalités exactes et leurs conditions d'utilisation sont précisées dans l'espace personnel.",
         },
         {
           kind: 'paragraph',
@@ -300,8 +300,12 @@ export const legalTermsDocument: ContentDocument = {
           text: "TAGGO s'efforce d'assurer la disponibilité du service, sans pouvoir garantir une disponibilité ininterrompue. Une interruption liée à une maintenance, une évolution technique ou un cas de force majeure ne peut engager la responsabilité de TAGGO.",
         },
         {
+          kind: 'paragraph',
+          text: "Durée du service : la première année est incluse avec l'achat du produit. Le renouvellement est ensuite annuel, payé manuellement par le client, sans reconduction ni prélèvement automatique. Il peut être réglé dans les 30 jours précédant l'échéance ; l'année achetée s'ajoute alors à la période en cours. À l'expiration, la page publique du TAGGO n'est plus accessible.",
+        },
+        {
           kind: 'note',
-          text: "Les modalités financières d'un éventuel abonnement sont précisées à l'article suivant. Aucun abonnement n'est facturé tant que ses conditions n'ont pas été publiées et acceptées.",
+          text: `Prix du renouvellement : ${businessValue('subscriptionPrice')}. Cet article reste à faire valider par un conseil juridique avant toute commercialisation.`,
         },
       ],
     },
