@@ -1,7 +1,7 @@
 # SEO
 
-Indexables : `/`, `/shop`, `/shop/tshirt-taggo`, `/about`, `/faq`, `/contact`, `/shipping`, `/legal/*` (et aujourd'hui `/t/<code>`, voir P1c).
-Non indexables : connexion, inscription, mots de passe, tableau de bord, panier, commande, activation, 404, hors production.
+Indexables : `/`, `/shop`, `/shop/tshirt-taggo`, `/about`, `/faq`, `/contact`, `/shipping`, `/legal/*`.
+Non indexables : pages TAGGO `/t/<code>` (balise et en-tête `X-Robots-Tag`), connexion, inscription, mots de passe, tableau de bord, panier, commande, activation, 404, hors production.
 
 Supprimés : `public/sitemap.xml` statique, images du gabarit (`hero.png`, `react.svg`, `vite.svg`), fichiers parasites à la racine, URL `taggo-omega.vercel.app` de repli. Brouillon « Hoodie » retiré du sitemap.
 

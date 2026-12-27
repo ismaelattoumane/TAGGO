@@ -107,9 +107,9 @@ Voir [supabase/tests/README.md](supabase/tests/README.md).
 - /404 : page non trouvée
 
 Pages indexables : `/`, `/about`, `/faq`, `/contact`, `/shipping`, `/legal/*`,
-`/shop`, `/t/:tag`.
+`/shop`.
 Pages hors index : `/login`, `/register`, `/forgot-password`, `/reset-password`,
-`/dashboard/*`, `/cart`, `/checkout/*`, `/404`.
+`/dashboard/*`, `/cart`, `/checkout/*`, `/404`, `/t/:tag`.
 
 ## Étape 10 — contenu public, légal et emails
 

@@ -26,7 +26,7 @@ Détails de sécurité : AUDIT_SECURITE.md ; légal : AUDIT_RGPD_LEGAL.md.
 | E1 | P1 | ContactPage.tsx | Contact en `mailto:` seulement | API Resend avec anti-spam et limite de débit persistante | Ouvert | dépend de Resend |
 | P1a | P1 | webhook.ts | Remboursements et litiges ignorés : le TAGGO reste actif | gérer `charge.refunded`, `charge.dispute.created` | Ouvert | définir la règle métier |
 | P1b | P1 | api/ | Pas de limite de débit sur scan, checkout, renouvellement | limite persistante ou pare-feu Vercel | Ouvert | |
-| P1c | P1 | PublicQrPage.tsx | `/t/<code>` indexable (données de profil) et canonique pointant vers l'accueil | recommandé : noindex par défaut | Décision attendue | choisir |
+| SEO3 | P1 | PublicQrPage.tsx, vercel.json | `/t/<code>` indexable (données de profil) et canonique pointant vers l'accueil | noindex par défaut, décidé le 27/12/2026 | Corrigé ; test unitaire, en-tête non vérifié en ligne | vérifier l'en-tête après déploiement |
 | P1d | P1 | compte | Pas de suppression de compte ni d'export | à développer ou procédure manuelle écrite | Ouvert | |
 | P1e | P1 | destinations | Aucun signalement ni modération des liens (hameçonnage) | lien « signaler » et procédure | Ouvert | |
 | S2 | P1 | App.tsx | Vercel Web Analytics recevait les adresses privées | filtre `beforeSend` + mention de confidentialité | Corrigé ; test unitaire | vérifier dans Vercel |
@@ -55,4 +55,4 @@ Pas d'audit dédié : présence de libellés, `aria-invalid`, lien d'évitement 
 Logs Vercel, Supabase et Stripe ; activer les e-mails d'échec de webhook Stripe ; consulter chaque semaine `stripe_webhook_events` en statut `failed`/`rejected` et `email_events` ; surveillance de disponibilité gratuite sur `/` et `/api/stripe/config`.
 
 ## Résultats finaux (26/12/2026)
-typecheck OK ; lint 0 erreur, 17 avertissements ; `check:api-esm` OK ; 83 fichiers et 1062 tests OK ; build OK (avertissement de taille) ; `npm audit` 0 vulnérabilité ; 8 fichiers pgTAP OK en base locale.
+typecheck OK ; lint 0 erreur, 17 avertissements ; `check:api-esm` OK ; 84 fichiers et 1064 tests OK ; build OK (avertissement de taille) ; `npm audit` 0 vulnérabilité ; 8 fichiers pgTAP OK en base locale.

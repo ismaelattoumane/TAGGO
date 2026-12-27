@@ -62,15 +62,26 @@ export function PublicQrPage() {
     void recordTaggoScan(code)
   }, [code])
 
+  // Les pages TAGGO affichent le profil d'un client : jamais indexées, quel que
+  // soit leur état. Le canonique de `index.html` (accueil) est retiré le temps
+  // de la visite. `vercel.json` envoie aussi l'en-tête `X-Robots-Tag`.
+  useEffect(() => {
+    const robots = document.querySelector('meta[name="robots"]')
+    const previousRobots = robots?.getAttribute('content')
+    robots?.setAttribute('content', 'noindex, nofollow')
+    const canonical = document.querySelector('link[rel="canonical"]')
+    canonical?.remove()
+    return () => {
+      if (previousRobots) robots?.setAttribute('content', previousRobots)
+      if (canonical) document.head.appendChild(canonical)
+    }
+  }, [])
+
   useEffect(() => {
     if (!profile) return
     document.title = `${profile.displayName ?? 'TAGGO'} — TAGGO`
-    const robots = document.querySelector('meta[name="robots"]')
-    const previousRobots = robots?.getAttribute('content')
-    robots?.setAttribute('content', 'index, follow')
     return () => {
       document.title = 'TAGGO — Le T-shirt qui connecte le physique au numérique'
-      if (previousRobots) robots?.setAttribute('content', previousRobots)
     }
   }, [profile])
 
