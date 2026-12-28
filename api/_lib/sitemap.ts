@@ -33,7 +33,7 @@ export const STATIC_SITEMAP_ENTRIES: SitemapEntry[] = [
 
 /** Fiches produit publiques réellement cataloguees. */
 export function productSitemapEntries(): SitemapEntry[] {
-  return listShopProducts().map((product) => ({
+  return listShopProducts().filter((product) => product.status === 'active').map((product) => ({
     path: `/shop/${product.slug}`,
     changefreq: 'weekly' as const,
     priority: '0.8',

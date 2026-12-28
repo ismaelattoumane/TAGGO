@@ -1,6 +1,5 @@
 import { isValidDestinationUrl, sanitizeText } from '../../lib/validators'
 import { supabase } from '../../lib/supabase'
-import { buildTagCode } from './tagCode'
 import type { QrRepository } from './QrRepository'
 import type { CreateQrInput, PublicTaggoState, QrRecord, UpdateQrInput } from './qrTypes'
 import type { TaggoLifecycleStatus } from './qrTypes'
@@ -221,19 +220,10 @@ export class SupabaseQrRepository implements QrRepository {
     }
   }
 
-  async create(input: CreateQrInput): Promise<QrRecord> {
-    if (!input.ownerId) throw new Error('Utilisateur non authentifié.')
-    const values = validateInput(input.title, input.destinationUrl)
-    const { data, error } = await requireClient().from('qr_codes').insert({
-      owner_id: input.ownerId,
-      public_id: buildTagCode(),
-      title: values.title,
-      destination_url: values.destinationUrl,
-      is_public: false,
-      lifecycle_status: 'activated',
-    }).select('*').single()
-    if (error) throw error
-    return toRecord(data as SupabaseQr)
+  // La création d'un TAGGO est réservée au serveur (stock, puis attribution après
+  // paiement) : la base refuse tout INSERT venant du navigateur.
+  async create(_input: CreateQrInput): Promise<QrRecord> {
+    throw new Error('La création d’un TAGGO est réservée au serveur.')
   }
 
   async update(id: string, updates: UpdateQrInput, ownerId?: string): Promise<QrRecord | null> {

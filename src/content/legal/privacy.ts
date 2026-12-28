@@ -149,6 +149,10 @@ export const legalPrivacyDocument: ContentDocument = {
         },
         {
           kind: 'paragraph',
+          text: "Le site utilise également Vercel Web Analytics (Vercel Inc.), une mesure de fréquentation sans cookie, pour les seules pages publiques : les pages de compte, de commande et de TAGGO sont exclues, et les paramètres d'adresse sont retirés avant envoi. La base légale de ce traitement et les transferts éventuels hors de l'Union européenne restent à valider.",
+        },
+        {
+          kind: 'paragraph',
           text: "TAGGO mesure en revanche, en interne, le nombre de scans de chaque TAGGO afin de vous présenter ces statistiques dans votre tableau de bord. Ce traitement est décrit dans la section « Statistiques de scans » ci-dessous.",
         },
       ],
