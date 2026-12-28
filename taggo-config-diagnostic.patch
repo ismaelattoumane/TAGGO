@@ -1,0 +1,50 @@
+From 41c11b0f6f9710a91e3369cab54a9622eb801ca9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 18:10:36 +0000
+Subject: [PATCH] =?UTF-8?q?chore(api):=20journaliser=20c=C3=B4t=C3=A9=20se?=
+ =?UTF-8?q?rveur=20l'=C3=A9chec=20de=20lecture=20du=20catalogue=20(diagnos?=
+ =?UTF-8?q?tic=20staging)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ api/_lib/orderServer.ts | 7 ++++++-
+ api/_stripe/config.ts   | 3 ++-
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/api/_lib/orderServer.ts b/api/_lib/orderServer.ts
+index 1840894..fe028f8 100644
+--- a/api/_lib/orderServer.ts
++++ b/api/_lib/orderServer.ts
+@@ -209,6 +209,11 @@ export async function hasPublishedPrices(client: SupabaseClient): Promise<boolea
+     .eq('available', true)
+     .not('price_cents', 'is', null)
+ 
+-  if (error) return false
++  if (error) {
++    // Journal serveur uniquement (jamais renvoyé au client) : sans cela, une clé
++    // invalide, un droit manquant ou une mauvaise base ressemblent à « prix non publiés ».
++    console.error('[orders] lecture de product_variants impossible', error.code ?? 'sans_code', String(error.message).slice(0, 200))
++    return false
++  }
+   return (count ?? 0) > 0
+ }
+\ No newline at end of file
+diff --git a/api/_stripe/config.ts b/api/_stripe/config.ts
+index dbe26aa..f28cf13 100644
+--- a/api/_stripe/config.ts
++++ b/api/_stripe/config.ts
+@@ -33,7 +33,8 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
+   let pricesPublished = false
+   try {
+     pricesPublished = await hasPublishedPrices(createServerSupabase(env))
+-  } catch {
++  } catch (error) {
++    console.error('[stripe/config] vérification des prix impossible', error instanceof Error ? error.message.slice(0, 200) : 'erreur inconnue')
+     pricesPublished = false
+   }
+ 
+-- 
+2.43.0
+

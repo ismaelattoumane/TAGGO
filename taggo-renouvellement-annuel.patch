@@ -1,0 +1,1943 @@
+From fbd85bc5efe0fe540d193831b5331074ad4ff8c9 Mon Sep 17 00:00:00 2001
+From: ismadvl-fr <contact@ismadvl.fr>
+Date: Sun, 20 Dec 2026 18:49:35 +0000
+Subject: [PATCH] =?UTF-8?q?feat(subscriptions):=20renouvellement=20annuel?=
+ =?UTF-8?q?=20payant=20(paiement=20unique=20Stripe,=20anticip=C3=A9=2030?=
+ =?UTF-8?q?=20jours,=20idempotent)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .env.example                                  |   3 +
+ api/_lib/env.ts                               |  12 ++
+ api/_lib/stripeGateway.ts                     |  40 ++++
+ api/_lib/subscriptionServer.ts                | 109 +++++++---
+ api/_lib/types.ts                             |  13 ++
+ api/_lib/webhook.ts                           | 102 +++++++++-
+ api/_stripe/webhook.ts                        |   2 +
+ api/_subscriptions/_subscriptionsApi.test.ts  |  73 +++++--
+ api/_subscriptions/renew.ts                   |  49 +++--
+ api/_subscriptions/taggo.ts                   |   5 +-
+ docs/subscriptions.md                         |  16 ++
+ .../TaggoSubscriptionPanel.test.tsx           |  65 ++++--
+ .../subscriptions/TaggoSubscriptionPanel.tsx  |  96 +++++----
+ .../subscriptions/subscriptionClient.test.ts  |  12 +-
+ .../subscriptions/subscriptionClient.ts       |  15 +-
+ .../subscriptions/subscriptionTypes.ts        |   5 +
+ src/lib/securityAudit.test.ts                 |   4 -
+ .../20261220000000_taggo_paid_renewals.sql    | 125 ++++++++++++
+ supabase/tests/070_taggo_paid_renewal.sql     |  65 ++++++
+ tests/api/_lib/env.test.ts                    |  27 ++-
+ tests/api/_lib/subscriptionServer.test.ts     | 190 +++++++++++++++---
+ tests/api/_lib/webhook.test.ts                | 134 ++++++++++++
+ .../subscriptions/subscriptionsApi.test.ts    |  73 +++++--
+ 23 files changed, 1052 insertions(+), 183 deletions(-)
+ create mode 100644 supabase/migrations/20261220000000_taggo_paid_renewals.sql
+ create mode 100644 supabase/tests/070_taggo_paid_renewal.sql
+
+diff --git a/.env.example b/.env.example
+index 99b1915..dede017 100644
+--- a/.env.example
++++ b/.env.example
+@@ -13,6 +13,9 @@ VITE_SUPABASE_ANON_KEY=
+ # STRIPE_SECRET_KEY      : clé secrète Stripe. L'étape 9 N'accepte que `sk_test_`.
+ #                          Une clé `sk_live_` est refusée par le serveur.
+ # STRIPE_WEBHOOK_SECRET  : secret de signature du endpoint /api/stripe/webhook.
++# Price Stripe (mode test) du renouvellement annuel, ex. price_1AbC… Pas un secret.
++# Le montant est lu chez Stripe : il n'est jamais écrit dans le code.
++STRIPE_RENEWAL_PRICE_ID=
+ # SUPABASE_URL           : URL du projet Supabase (serveur).
+ # SUPABASE_SERVICE_ROLE_KEY : clé de service, usage serveur uniquement.
+ # APP_URL               : URL publique de l'application (success_url / cancel_url).
+diff --git a/api/_lib/env.ts b/api/_lib/env.ts
+index 9604caf..a97e7b5 100644
+--- a/api/_lib/env.ts
++++ b/api/_lib/env.ts
+@@ -11,6 +11,12 @@
+ export type ServerEnv = {
+   stripeSecretKey: string | undefined
+   stripeWebhookSecret: string | undefined
++  /**
++   * Identifiant du Price Stripe du renouvellement annuel (`price_…`). Ce n'est
++   * pas un secret. Le MONTANT n'est jamais écrit dans le code : il est lu chez
++   * Stripe à la création de chaque session.
++   */
++  stripeRenewalPriceId: string | undefined
+   supabaseUrl: string | undefined
+   supabaseServiceRoleKey: string | undefined
+   supabaseAnonKey: string | undefined
+@@ -34,6 +40,7 @@ export function readServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEn
+   return {
+     stripeSecretKey: source.STRIPE_SECRET_KEY,
+     stripeWebhookSecret: source.STRIPE_WEBHOOK_SECRET,
++    stripeRenewalPriceId: source.STRIPE_RENEWAL_PRICE_ID?.trim() || undefined,
+     supabaseUrl: source.SUPABASE_URL ?? source.VITE_SUPABASE_URL,
+     supabaseServiceRoleKey: source.SUPABASE_SERVICE_ROLE_KEY,
+     supabaseAnonKey: source.SUPABASE_ANON_KEY ?? source.VITE_SUPABASE_ANON_KEY,
+@@ -49,6 +56,11 @@ export function isStripeConfigured(env: ServerEnv): boolean {
+   return Boolean(env.stripeSecretKey && env.stripeWebhookSecret)
+ }
+ 
++/** Renouvellement payant disponible : Stripe configuré ET Price ID présent et bien formé. */
++export function isRenewalConfigured(env: ServerEnv): boolean {
++  return isStripeConfigured(env) && /^price_[A-Za-z0-9]+$/.test(env.stripeRenewalPriceId ?? '')
++}
++
+ export function isServerDatabaseConfigured(env: ServerEnv): boolean {
+   return Boolean(env.supabaseUrl && env.supabaseServiceRoleKey)
+ }
+diff --git a/api/_lib/stripeGateway.ts b/api/_lib/stripeGateway.ts
+index 96332c2..b11c40f 100644
+--- a/api/_lib/stripeGateway.ts
++++ b/api/_lib/stripeGateway.ts
+@@ -6,7 +6,9 @@ import type {
+   StripeCheckoutSessionOutput,
+   StripeEvent,
+   StripeGateway,
++  StripeRenewalSessionInput,
+ } from './types.js'
++import { RENEWAL_SESSION_KIND } from './types.js'
+ 
+ /**
+  * ÉTAPE 9 — passerelle Stripe (serveur uniquement).
+@@ -51,6 +53,44 @@ export function createStripeGateway(secretKey: string): StripeGateway {
+       return { id: session.id, url: session.url }
+     },
+ 
++    async createRenewalCheckoutSession(input: StripeRenewalSessionInput): Promise<StripeCheckoutSessionOutput> {
++      // Le montant vient de Stripe, jamais du code ni du navigateur.
++      const price = await stripe.prices.retrieve(input.priceId)
++      if (
++        !price.active ||
++        price.type !== 'one_time' ||
++        price.currency !== 'eur' ||
++        typeof price.unit_amount !== 'number' ||
++        price.unit_amount <= 0
++      ) {
++        throw new Error('renewal_price_invalid')
++      }
++
++      // Signées par le webhook : le montant attendu est comparé au montant payé.
++      const metadata = {
++        kind: RENEWAL_SESSION_KIND,
++        qr_id: input.qrId,
++        owner_id: input.ownerId,
++        price_id: input.priceId,
++        expected_amount_cents: String(price.unit_amount),
++      }
++
++      const session = await stripe.checkout.sessions.create({
++        mode: 'payment',
++        client_reference_id: input.qrId,
++        success_url: input.successUrl,
++        cancel_url: input.cancelUrl,
++        locale: 'fr',
++        line_items: [{ price: input.priceId, quantity: 1 }],
++        metadata,
++        payment_intent_data: { metadata },
++      })
++
++      if (!session.url) throw new Error('stripe_session_without_url')
++
++      return { id: session.id, url: session.url }
++    },
++
+     constructWebhookEvent(rawBody: string, signature: string, webhookSecret: string): StripeEvent {
+       const event = stripe.webhooks.constructEvent(
+         rawBody,
+diff --git a/api/_lib/subscriptionServer.ts b/api/_lib/subscriptionServer.ts
+index 2083733..afc6e10 100644
+--- a/api/_lib/subscriptionServer.ts
++++ b/api/_lib/subscriptionServer.ts
+@@ -1,5 +1,6 @@
+ import type { SupabaseClient } from '@supabase/supabase-js'
+ import { isUuid } from './catalogTypes.js'
++import type { StripeGateway } from './types.js'
+ 
+ /**
+  * ÉTAPE 12 — Accès serveur aux abonnements TAGGO.
+@@ -48,7 +49,7 @@ export type TaggoSubscriptionState = {
+   /** `true` quand la période se termine dans moins de `EXPIRING_SOON_DAYS`. */
+   expiringSoon: boolean
+   /**
+-   * `false` tant que TAGGO n'a pas configuré de tarif de renouvellement.
++   * `false` tant que le Price Stripe du renouvellement n'est pas configuré.
+    * Le client affiche alors « indisponible » plutôt qu'un montant inventé.
+    */
+   renewalAvailable: boolean
+@@ -67,7 +68,7 @@ export type SubscriptionReadResult =
+   | { ok: false; reason: SubscriptionFailureReason }
+ 
+ export type RenewOutcome =
+-  | { ok: true; taggoId: string; startsAt: string; endsAt: string }
++  | { ok: true; checkoutUrl: string }
+   | { ok: false; reason: SubscriptionFailureReason }
+ 
+ type RpcResult<T> = { data: T | null; error: { message: string } | null }
+@@ -174,46 +175,92 @@ export async function getTaggoSubscriptionState(
+ }
+ 
+ /**
+- * Le tarif de renouvellement est-il configuré ?
+- *
+- * VALEUR FORCEE A `false`. TAGGO n'a pas arrêté de prix de renouvellement, et
+- * aucun Price ID Stripe n'existe dans ce projet. Inventer un montant, une
+- * fréquence ou un identifiant de prix serait fabriquer une décision
+- * commerciale.
+- *
+- * Tant que ce drapeau est à `false` :
+- *   - le tableau de bord affiche « renouvellement indisponible » ;
+- *   - `POST /api/subscriptions/renew` refuse en `renewal_unavailable` ;
+- *   - aucune session de paiement n'est créée, donc aucune fausse commande.
+- *
+- * Pour l'activer, TAGGO devra : fixer le tarif annuel, créer le Price ID dans
+- * Stripe (mode test), puis brancher une session `mode: 'subscription'` et
+- * l'événement de webhook correspondant. Voir docs/subscriptions.md § À DÉCIDER.
++ * Un renouvellement a-t-il lieu d'être ? Oui pour une période terminée, ou qui
++ * se termine dans moins de `EXPIRING_SOON_DAYS` jours. Avant, il n'y a rien à
++ * payer. Un TAGGO sans période n'est pas renouvelable : il n'a jamais été vendu.
+  */
+-export const RENEWAL_PRICE_CONFIGURED = false
++export function isRenewalDue(state: TaggoSubscriptionState): boolean {
++  return (
++    state.managed &&
++    (state.status === 'expired' || (state.status === 'active' && state.expiringSoon))
++  )
++}
+ 
+ /**
+- * Demande de renouvellement manuel.
++ * Démarre le paiement du renouvellement annuel.
+  *
+- * CE QUE CETTE FONCTION NE FAIT PAS, délibérément :
+- *   - elle ne crée pas de session Stripe (aucun prix n'est configuré) ;
+- *   - elle ne modifie aucun statut ;
+- *   - elle ne prolonge aucune date.
+- *
+- * Elle refuse systématiquement tant que le tarif n'est pas décidé. Aucun
+- * montant n'est retourné, aucun statut n'est touché : la seule réponse possible
+- * est `renewal_unavailable`. Une « commande » créée ici serait une fausse
+- * commande.
++ * Cette fonction ne prolonge RIEN : elle crée une session Stripe. La période est
++ * prolongée plus tard, par le webhook signé, une fois le paiement confirmé.
+  */
+-export async function requestTaggoRenewal(
+-  _client: SupabaseClient,
++export async function startTaggoRenewal(
++  deps: {
++    client: SupabaseClient
++    stripe: Pick<StripeGateway, 'createRenewalCheckoutSession'>
++    priceId: string | undefined
++    appUrl: string
++  },
+   input: { qrId: string; ownerId: string },
+ ): Promise<RenewOutcome> {
+   if (!isUuid(input.qrId) || !isUuid(input.ownerId)) {
+     return { ok: false, reason: 'invalid_request' }
+   }
++  if (!deps.priceId) return { ok: false, reason: 'renewal_unavailable' }
++
++  const read = await getTaggoSubscriptionState(deps.client, {
++    qrId: input.qrId,
++    ownerId: input.ownerId,
++    renewalAvailable: true,
++  })
++  if (!read.ok) return { ok: false, reason: read.reason }
++  if (!isRenewalDue(read.state)) return { ok: false, reason: 'no_valid_subscription' }
++
++  const base = deps.appUrl.replace(/\/+$/, '')
++  try {
++    const session = await deps.stripe.createRenewalCheckoutSession({
++      priceId: deps.priceId,
++      qrId: input.qrId,
++      ownerId: input.ownerId,
++      successUrl: `${base}/dashboard/qr/${input.qrId}?renewal=success`,
++      cancelUrl: `${base}/dashboard/qr/${input.qrId}?renewal=cancelled`,
++    })
++    return { ok: true, checkoutUrl: session.url }
++  } catch (error) {
++    console.error('[subscriptions] échec de création de la session de renouvellement', {
++      message: error instanceof Error ? error.message : 'unknown',
++    })
++    return { ok: false, reason: 'subscription_unavailable' }
++  }
++}
++
++/** Applique un renouvellement PAYÉ (appelé uniquement par le webhook signé). */
++export async function applyPaidRenewal(
++  client: SupabaseClient,
++  input: {
++    qrId: string
++    ownerId: string
++    sessionId: string
++    paymentIntentId: string | null
++    priceId: string
++    amountCents: number
++    currency: string
++  },
++): Promise<{ ok: true; alreadyApplied: boolean } | { ok: false; reason: string }> {
++  const result = (await client.rpc('apply_paid_taggo_renewal', {
++    p_qr_id: input.qrId,
++    p_owner_id: input.ownerId,
++    p_session_id: input.sessionId,
++    p_payment_intent_id: input.paymentIntentId,
++    p_price_id: input.priceId,
++    p_amount_cents: input.amountCents,
++    p_currency: input.currency,
++  })) as RpcResult<Record<string, unknown>>
++
++  // Une erreur technique est relancée : Stripe réessaiera plus tard.
++  if (result.error) throw new Error('renewal_rpc_failed')
+ 
+-  return { ok: false, reason: 'renewal_unavailable' }
++  const row = result.data ?? {}
++  if (row.ok === true) return { ok: true, alreadyApplied: row.already_applied === true }
++  return { ok: false, reason: typeof row.reason === 'string' ? row.reason : 'renewal_rejected' }
+ }
+ 
+ /**
+diff --git a/api/_lib/types.ts b/api/_lib/types.ts
+index db6e863..c1d76eb 100644
+--- a/api/_lib/types.ts
++++ b/api/_lib/types.ts
+@@ -47,7 +47,20 @@ export type StripeCheckoutSessionOutput = {
+   url: string
+ }
+ 
++/** Marque les sessions Stripe de renouvellement (par opposition aux commandes boutique). */
++export const RENEWAL_SESSION_KIND = 'subscription_renewal'
++
++export type StripeRenewalSessionInput = {
++  priceId: string
++  qrId: string
++  ownerId: string
++  successUrl: string
++  cancelUrl: string
++}
++
+ export interface StripeGateway {
++  /** Paiement unique du renouvellement annuel ; le montant est lu chez Stripe. */
++  createRenewalCheckoutSession(input: StripeRenewalSessionInput): Promise<StripeCheckoutSessionOutput>
+   createCheckoutSession(input: StripeCheckoutSessionInput): Promise<StripeCheckoutSessionOutput>
+   constructWebhookEvent(rawBody: string, signature: string, webhookSecret: string): StripeEvent
+ }
+diff --git a/api/_lib/webhook.ts b/api/_lib/webhook.ts
+index e4b2a58..8b75783 100644
+--- a/api/_lib/webhook.ts
++++ b/api/_lib/webhook.ts
+@@ -1,5 +1,5 @@
+ import { isUuid } from './catalogTypes.js'
+-import type { StripeCheckoutSessionLike, StripeEvent } from './types.js'
++import { RENEWAL_SESSION_KIND, type StripeCheckoutSessionLike, type StripeEvent } from './types.js'
+ 
+ /**
+  * ÉTAPE 9 — Traitement du webhook Stripe (serveur uniquement).
+@@ -35,6 +35,20 @@ export type OrderForPayment = {
+   taggoQuantity: number
+ }
+ 
++export type RenewalApplication = {
++  qrId: string
++  ownerId: string
++  sessionId: string
++  paymentIntentId: string | null
++  priceId: string
++  amountCents: number
++  currency: string
++}
++
++export type RenewalApplyResult =
++  | { ok: true; alreadyApplied: boolean }
++  | { ok: false; reason: string }
++
+ export type WebhookDeps = {
+   /** Insertion atomique ; retourne true pour un nouvel événement ou une reprise autorisée. */
+   beginEvent(eventId: string, eventType: string, orderId: string | null): Promise<boolean>
+@@ -50,6 +64,8 @@ export type WebhookDeps = {
+   }): Promise<void>
+   /** Réservation + assignation des TAGGO (idempotent côté SQL). */
+   reserveTaggos(orderId: string, quantity: number): Promise<void>
++  /** Renouvellement annuel payé : prolonge la période (atomique et idempotent côté SQL). */
++  applyRenewal?(input: RenewalApplication): Promise<RenewalApplyResult>
+ }
+ 
+ export function stripeWebhookHttpStatus(status: StripeEventStatus): number {
+@@ -75,6 +91,11 @@ export async function processStripeEvent(
+   }
+ 
+   const session = event.data.object as unknown as StripeCheckoutSessionLike
++
++  if (session.metadata?.kind === RENEWAL_SESSION_KIND) {
++    return processRenewalEvent(deps, event, session)
++  }
++
+   const orderId = session.metadata?.order_id ?? null
+   const validOrderId = orderId && isUuid(orderId) ? orderId : null
+ 
+@@ -168,4 +189,81 @@ async function handleCheckoutSession(
+ 
+   await deps.finishEvent(event.id, 'processed', null)
+   return { status: 'processed', orderId, paid: true }
+-}
+\ No newline at end of file
++}
++
++/**
++ * Paiement du renouvellement annuel d'un TAGGO.
++ *
++ * Les métadonnées de la session sont signées par Stripe : elles viennent de la
++ * création de la session côté serveur. Montant, devise, propriétaire et TAGGO
++ * sont revérifiés ; la prolongation elle-même est faite par une fonction SQL
++ * atomique et idempotente (une session ne prolonge qu'une fois).
++ */
++async function processRenewalEvent(
++  deps: WebhookDeps,
++  event: StripeEvent,
++  session: StripeCheckoutSessionLike,
++): Promise<WebhookOutcome> {
++  const firstTime = await deps.beginEvent(event.id, event.type, null)
++  if (!firstTime) {
++    return { status: 'ignored', paid: false, detail: 'duplicate_event' }
++  }
++
++  try {
++    if (session.payment_status !== 'paid') {
++      await deps.finishEvent(event.id, 'ignored', 'payment_not_completed')
++      return { status: 'ignored', paid: false, detail: 'payment_not_completed' }
++    }
++
++    const metadata = session.metadata ?? {}
++    const qrId = metadata.qr_id ?? ''
++    const ownerId = metadata.owner_id ?? ''
++    const priceId = metadata.price_id ?? ''
++    const expected = Number(metadata.expected_amount_cents)
++
++    if (
++      !isUuid(qrId) ||
++      !isUuid(ownerId) ||
++      !/^price_[A-Za-z0-9]+$/.test(priceId) ||
++      !Number.isInteger(expected) ||
++      expected <= 0
++    ) {
++      await deps.finishEvent(event.id, 'rejected', 'invalid_renewal_metadata')
++      return { status: 'rejected', paid: false, detail: 'invalid_renewal_metadata' }
++    }
++
++    if (typeof session.amount_total !== 'number' || session.amount_total !== expected) {
++      await deps.finishEvent(event.id, 'rejected', 'amount_mismatch')
++      return { status: 'rejected', paid: false, detail: 'amount_mismatch' }
++    }
++
++    if ((session.currency ?? '').toUpperCase() !== 'EUR') {
++      await deps.finishEvent(event.id, 'rejected', 'currency_mismatch')
++      return { status: 'rejected', paid: false, detail: 'currency_mismatch' }
++    }
++
++    // Sans application possible, l'événement reste réessayable côté Stripe.
++    if (!deps.applyRenewal) throw new Error('renewal_handler_missing')
++
++    const result = await deps.applyRenewal({
++      qrId,
++      ownerId,
++      sessionId: session.id,
++      paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
++      priceId,
++      amountCents: expected,
++      currency: 'EUR',
++    })
++
++    if (!result.ok) {
++      await deps.finishEvent(event.id, 'rejected', result.reason)
++      return { status: 'rejected', paid: false, detail: result.reason }
++    }
++
++    await deps.finishEvent(event.id, 'processed', result.alreadyApplied ? 'renewal_already_applied' : null)
++    return { status: 'processed', paid: false }
++  } catch {
++    await deps.finishEvent(event.id, 'failed', 'unexpected_error')
++    return { status: 'failed', paid: false, detail: 'unexpected_error' }
++  }
++}
+diff --git a/api/_stripe/webhook.ts b/api/_stripe/webhook.ts
+index 0e08b05..e5cc98e 100644
+--- a/api/_stripe/webhook.ts
++++ b/api/_stripe/webhook.ts
+@@ -3,6 +3,7 @@ import { getHeader, json, readRawBody } from '../_lib/http.js'
+ import { failure } from '../_lib/errors.js'
+ import { createServerSupabase } from '../_lib/supabaseAdmin.js'
+ import { createStripeGateway } from '../_lib/stripeGateway.js'
++import { applyPaidRenewal } from '../_lib/subscriptionServer.js'
+ import { beginStripeEvent, finishStripeEvent, findOrderForPayment, markOrderPaid, reserveTaggos } from '../_lib/orderServer.js'
+ import { processStripeEvent, stripeWebhookHttpStatus } from '../_lib/webhook.js'
+ import { dispatchTransactionalEmail } from '../_lib/emailDispatch.js'
+@@ -60,6 +61,7 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
+         findOrder: (orderId) => findOrderForPayment(supabase, orderId),
+         markOrderPaid: (input) => markOrderPaid(supabase, input),
+         reserveTaggos: (orderId, quantity) => reserveTaggos(supabase, orderId, quantity),
++        applyRenewal: (input) => applyPaidRenewal(supabase, input),
+       },
+       event,
+     )
+diff --git a/api/_subscriptions/_subscriptionsApi.test.ts b/api/_subscriptions/_subscriptionsApi.test.ts
+index b4435f3..d4b3695 100644
+--- a/api/_subscriptions/_subscriptionsApi.test.ts
++++ b/api/_subscriptions/_subscriptionsApi.test.ts
+@@ -1,6 +1,5 @@
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import type { ApiRequest, ApiResponse } from '../_lib/types'
+-import { RENEWAL_PRICE_CONFIGURED } from '../_lib/subscriptionServer'
+ 
+ /**
+  * ÉTAPE 12 — Tests des endpoints d'abonnement.
+@@ -11,7 +10,8 @@ import { RENEWAL_PRICE_CONFIGURED } from '../_lib/subscriptionServer'
+ 
+ const resolveAuthenticatedUser = vi.fn()
+ const getTaggoSubscriptionState = vi.fn()
+-const requestTaggoRenewal = vi.fn()
++const startTaggoRenewal = vi.fn()
++const renewalConfigured = vi.fn(() => true)
+ const setTaggoAutoRenew = vi.fn()
+ 
+ vi.mock('../_lib/env', () => ({
+@@ -19,11 +19,18 @@ vi.mock('../_lib/env', () => ({
+     supabaseUrl: 'https://project.supabase.co',
+     supabaseServiceRoleKey: 'service-role-test-key',
+     appUrl: 'https://taggo.example',
++    stripeSecretKey: 'sk_test_unit',
++    stripeRenewalPriceId: 'price_unit123',
+     emailProviderName: undefined,
+     emailProviderApiKey: undefined,
+   }),
+   isServerDatabaseConfigured: () => true,
+   isStripeConfigured: () => true,
++  isRenewalConfigured: () => renewalConfigured(),
++}))
++
++vi.mock('../_lib/stripeGateway', () => ({
++  createStripeGateway: () => ({}),
+ }))
+ 
+ vi.mock('../_lib/supabaseAdmin', () => ({
+@@ -40,7 +47,7 @@ vi.mock('../_lib/subscriptionServer', async () => {
+   return {
+     ...actual,
+     getTaggoSubscriptionState: (client: unknown, input: unknown) => getTaggoSubscriptionState(client, input),
+-    requestTaggoRenewal: (client: unknown, input: unknown) => requestTaggoRenewal(client, input),
++    startTaggoRenewal: (deps: unknown, input: unknown) => startTaggoRenewal(deps, input),
+     setTaggoAutoRenew: (client: unknown, input: unknown) => setTaggoAutoRenew(client, input),
+   }
+ })
+@@ -77,7 +84,7 @@ beforeEach(() => {
+       expiredAt: '2026-09-01T12:00:00.000Z',
+       lifecycleStatus: 'expired',
+       expiringSoon: false,
+-      renewalAvailable: RENEWAL_PRICE_CONFIGURED,
++      renewalAvailable: false,
+     },
+   })
+ })
+@@ -160,28 +167,62 @@ describe('GET /api/subscriptions/taggo', () => {
+ })
+ 
+ describe('POST /api/subscriptions/renew', () => {
+-  it('refuse tant qu’aucun tarif n’est configuré', async () => {
++  const CHECKOUT_URL = 'https://checkout.stripe.com/c/pay/cs_test_unit'
++
++  it('refuse tant que le Price Stripe n’est pas configuré, sans créer de session', async () => {
+     const { default: handler } = await import('./renew')
+-    requestTaggoRenewal.mockResolvedValue({ ok: false, reason: 'renewal_unavailable' })
++    renewalConfigured.mockReturnValueOnce(false)
+ 
+     const response = await handler(request({ method: 'POST' }))
+ 
+     expect(response.status).toBe(503)
+     expect(bodyOf(response).code).toBe('renewal_unavailable')
++    expect(startTaggoRenewal).not.toHaveBeenCalled()
+   })
+ 
+-  it('ne déclare jamais un paiement réussi', async () => {
++  it('renvoie l’adresse de paiement, avec le propriétaire déduit du JWT', async () => {
+     const { default: handler } = await import('./renew')
+-    requestTaggoRenewal.mockResolvedValue({ ok: false, reason: 'renewal_unavailable' })
++    startTaggoRenewal.mockResolvedValue({ ok: true, checkoutUrl: CHECKOUT_URL })
+ 
+-    const response = await handler(request({ method: 'POST' }))
+-    const body = bodyOf(response)
++    const response = await handler(
++      request({ method: 'POST', query: { qr_id: QR_ID, owner_id: OTHER_USER_ID } }),
++    )
++
++    expect(response.status).toBe(200)
++    expect(bodyOf(response)).toEqual({ ok: true, checkoutUrl: CHECKOUT_URL })
++    expect(startTaggoRenewal).toHaveBeenCalledWith(
++      expect.objectContaining({ priceId: 'price_unit123' }),
++      { qrId: QR_ID, ownerId: USER_ID },
++    )
++  })
+ 
+-    // Jamais `ok: true`, jamais un statut de commande, jamais de Stripe.
+-    expect(body.ok).toBe(false)
++  it('ne déclare jamais un paiement réussi ni une date prolongée', async () => {
++    const { default: handler } = await import('./renew')
++    startTaggoRenewal.mockResolvedValue({ ok: true, checkoutUrl: CHECKOUT_URL })
++
++    const body = bodyOf(await handler(request({ method: 'POST' })))
++
++    expect(Object.keys(body).sort()).toEqual(['checkoutUrl', 'ok'])
+     expect(body).not.toMatchObject({ paid: true })
+-    expect(body).not.toMatchObject({ status: 'paid' })
+-    expect(JSON.stringify(body)).not.toMatch(/stripe|payment_intent|checkout/i)
++  })
++
++  it('traduit un renouvellement sans objet en 409', async () => {
++    const { default: handler } = await import('./renew')
++    startTaggoRenewal.mockResolvedValue({ ok: false, reason: 'no_valid_subscription' })
++
++    const response = await handler(request({ method: 'POST' }))
++
++    expect(response.status).toBe(409)
++    expect(bodyOf(response).code).toBe('no_valid_subscription')
++  })
++
++  it('refuse un TAGGO appartenant à quelqu’un d’autre', async () => {
++    const { default: handler } = await import('./renew')
++    startTaggoRenewal.mockResolvedValue({ ok: false, reason: 'not_owner' })
++
++    const response = await handler(request({ method: 'POST' }))
++
++    expect(response.status).toBe(403)
+   })
+ 
+   it('refuse une requête sans JWT', async () => {
+@@ -191,7 +232,7 @@ describe('POST /api/subscriptions/renew', () => {
+     const response = await handler(request({ method: 'POST', headers: {} }))
+ 
+     expect(response.status).toBe(401)
+-    expect(requestTaggoRenewal).not.toHaveBeenCalled()
++    expect(startTaggoRenewal).not.toHaveBeenCalled()
+   })
+ 
+   it('refuse une méthode autre que POST', async () => {
+@@ -200,7 +241,7 @@ describe('POST /api/subscriptions/renew', () => {
+     const response = await handler(request({ method: 'GET' }))
+ 
+     expect(response.status).toBe(405)
+-    expect(requestTaggoRenewal).not.toHaveBeenCalled()
++    expect(startTaggoRenewal).not.toHaveBeenCalled()
+   })
+ })
+ 
+diff --git a/api/_subscriptions/renew.ts b/api/_subscriptions/renew.ts
+index 9674b38..fa859ac 100644
+--- a/api/_subscriptions/renew.ts
++++ b/api/_subscriptions/renew.ts
+@@ -1,26 +1,24 @@
+-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
+-import { json } from '../_lib/http.js'
++import { isRenewalConfigured, isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
++import { json, resolveAppUrl } from '../_lib/http.js'
+ import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
+-import { requestTaggoRenewal, type SubscriptionFailureReason } from '../_lib/subscriptionServer.js'
++import { createStripeGateway } from '../_lib/stripeGateway.js'
++import { startTaggoRenewal, type SubscriptionFailureReason } from '../_lib/subscriptionServer.js'
+ import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+- * ÉTAPE 12 — POST /api/subscriptions/renew?qr_id=…&auto_renew=…
++ * POST /api/subscriptions/renew?qr_id=…
+  *
+- * Renouvellement MANUEL d'un TAGGO expiré.
++ * Démarre le paiement du renouvellement annuel d'un TAGGO : renvoie l'adresse
++ * d'une page de paiement Stripe.
+  *
+- * CE QUE CETTE ROUTE NE FAIT PAS — et c'est l'essentiel :
++ * CE QUE CETTE ROUTE NE FAIT PAS :
+  *   - elle ne déclare JAMAIS un paiement réussi ;
+- *   - elle ne modifie aucun statut côté serveur ;
++ *   - elle ne modifie aucun statut ;
+  *   - elle ne prolonge AUCUNE date.
+  *
+- * Elle ne peut rien de tout cela : le renouvellement réel passe par une session
+- * Stripe payée, confirmée par webhook signé. Ce qui n'existe pas encore, c'est le
+- * tarif. Tant que TAGGO n'a pas décidé de prix annuel, la route répond
+- * `renewal_unavailable` et ne crée aucune commande.
+- *
+- * `auto_renew=true|false` est traité comme une INTENTION distincte : c'est une
+- * préférence enregistrée, jamais un paiement.
++ * La période n'est prolongée que par le webhook Stripe signé, une fois le
++ * paiement confirmé. Le montant vient du Price Stripe configuré côté serveur ;
++ * le navigateur n'envoie qu'un `qr_id`.
+  */
+ 
+ const STATUS_BY_FAILURE: Record<SubscriptionFailureReason, number> = {
+@@ -55,9 +53,20 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
+     })
+   }
+ 
++  // Sans Price Stripe configuré, aucune session n'est créée.
++  if (!isRenewalConfigured(env)) {
++    return json(STATUS_BY_FAILURE.renewal_unavailable, {
++      ok: false,
++      code: 'renewal_unavailable',
++      message: FAILURE_MESSAGE.renewal_unavailable,
++    })
++  }
++
+   let supabase
++  let stripe
+   try {
+     supabase = createServerSupabase(env)
++    stripe = createStripeGateway(env.stripeSecretKey as string)
+   } catch {
+     return json(STATUS_BY_FAILURE.subscription_unavailable, {
+       ok: false,
+@@ -77,15 +86,13 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
+   }
+ 
+   const qrId = typeof req.query?.qr_id === 'string' ? req.query.qr_id.trim() : ''
+-  const outcome = await requestTaggoRenewal(supabase, { qrId, ownerId: user.id })
++  const outcome = await startTaggoRenewal(
++    { client: supabase, stripe, priceId: env.stripeRenewalPriceId, appUrl: resolveAppUrl(req, env.appUrl) },
++    { qrId, ownerId: user.id },
++  )
+ 
+   if (outcome.ok) {
+-    return json(200, {
+-      ok: true,
+-      taggoId: outcome.taggoId,
+-      startsAt: outcome.startsAt,
+-      endsAt: outcome.endsAt,
+-    })
++    return json(200, { ok: true, checkoutUrl: outcome.checkoutUrl })
+   }
+ 
+   const failed = outcome as { ok: false; reason: keyof typeof STATUS_BY_FAILURE }
+diff --git a/api/_subscriptions/taggo.ts b/api/_subscriptions/taggo.ts
+index 1324e10..37bef36 100644
+--- a/api/_subscriptions/taggo.ts
++++ b/api/_subscriptions/taggo.ts
+@@ -1,9 +1,8 @@
+-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
++import { isRenewalConfigured, isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
+ import { json } from '../_lib/http.js'
+ import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
+ import {
+   getTaggoSubscriptionState,
+-  RENEWAL_PRICE_CONFIGURED,
+   type SubscriptionFailureReason,
+ } from '../_lib/subscriptionServer.js'
+ import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+@@ -81,7 +80,7 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
+   const result = await getTaggoSubscriptionState(supabase, {
+     qrId,
+     ownerId: user.id,
+-    renewalAvailable: RENEWAL_PRICE_CONFIGURED,
++    renewalAvailable: isRenewalConfigured(env),
+   })
+ 
+   if (result.ok) {
+diff --git a/docs/subscriptions.md b/docs/subscriptions.md
+index 8346453..971bd82 100644
+--- a/docs/subscriptions.md
++++ b/docs/subscriptions.md
+@@ -707,3 +707,19 @@ maintenant cette famille d'erreur.*
+ 
+ - `src/features/qr/localSubscriptionStore.ts` (démo locale : mêmes règles de
+   visibilité et de durée calendaire que la base, sans abonnement ni paiement)
++
++
++## Renouvellement annuel payant (paiement unique Stripe)
++
++- **Configuration** : variable `STRIPE_RENEWAL_PRICE_ID` (identifiant `price_…` d'un Price Stripe
++  *one-time*, en euros). Sans elle, `renewalAvailable` reste `false` et la route répond
++  `renewal_unavailable`. Le montant est lu chez Stripe à chaque session ; il n'est jamais dans le code.
++- **Quand** : période terminée, ou se terminant dans moins de 30 jours.
++- **Anticipé** : la nouvelle année s'ajoute à la fin de la période en cours (aucun jour perdu).
++- **Flux** : `POST /api/subscriptions/renew` crée la session Stripe (métadonnées `kind=subscription_renewal`,
++  `qr_id`, `owner_id`, `price_id`, `expected_amount_cents`) → paiement → webhook signé →
++  `apply_paid_taggo_renewal` (atomique, idempotente par session) → période prolongée, page rouverte
++  si le TAGGO était `expired` (un TAGGO suspendu à la main n'est pas rouvert).
++- **Traçabilité** : table `subscription_renewals` (service_role uniquement), une ligne par session payée.
++- **Hors périmètre** : le renouvellement automatique n'est pas branché (aucun débit sans action du client) ;
++  la case correspondante est retirée du tableau de bord.
+diff --git a/src/features/subscriptions/TaggoSubscriptionPanel.test.tsx b/src/features/subscriptions/TaggoSubscriptionPanel.test.tsx
+index f9d0453..e04a7c9 100644
+--- a/src/features/subscriptions/TaggoSubscriptionPanel.test.tsx
++++ b/src/features/subscriptions/TaggoSubscriptionPanel.test.tsx
+@@ -61,7 +61,7 @@ describe('état de chargement', () => {
+ })
+ 
+ describe('TAGGO actif', () => {
+-  it('affiche statut, dates et état du renouvellement automatique', async () => {
++  it('affiche statut et dates, sans option de renouvellement automatique', async () => {
+     fetchTaggoSubscription.mockResolvedValue({ ok: true, state: state() })
+ 
+     renderPanel()
+@@ -69,23 +69,17 @@ describe('TAGGO actif', () => {
+     expect(await screen.findByText('Actif')).toBeInTheDocument()
+     expect(screen.getByText('1 octobre 2025')).toBeInTheDocument()
+     expect(screen.getByText('1 octobre 2026')).toBeInTheDocument()
+-    expect(screen.getByText('Désactivé')).toBeInTheDocument()
++    expect(screen.queryByText('Renouvellement automatique')).not.toBeInTheDocument()
+     expect(screen.getByText('Première année incluse')).toBeInTheDocument()
+   })
+ 
+-  it('propose la préférence de renouvellement automatique', async () => {
++  it('ne propose plus de renouvellement automatique : aucun débit n’est branché', async () => {
+     fetchTaggoSubscription.mockResolvedValue({ ok: true, state: state() })
+ 
+     renderPanel()
+     await screen.findByText('Actif')
+ 
+-    const checkbox = screen.getByLabelText('Renouveler automatiquement chaque année')
+-    expect(checkbox).not.toBeChecked()
+-
+-    setTaggoAutoRenew.mockResolvedValue({ ok: true })
+-    fireEvent.click(checkbox)
+-
+-    await waitFor(() => expect(setTaggoAutoRenew).toHaveBeenCalledWith(QR_ID, true))
++    expect(screen.queryByLabelText('Renouveler automatiquement chaque année')).not.toBeInTheDocument()
+   })
+ 
+   it('n’affiche aucun prix, même quand le renouvellement est indisponible', async () => {
+@@ -108,6 +102,31 @@ describe('TAGGO qui expire bientôt', () => {
+   })
+ })
+ 
++describe('Renouvellement anticipé', () => {
++  it('propose de renouveler dans les 30 derniers jours, sans perdre de jour', async () => {
++    fetchTaggoSubscription.mockResolvedValue({
++      ok: true,
++      state: state({ expiringSoon: true, renewalAvailable: true }),
++    })
++
++    renderPanel()
++
++    expect(await screen.findByRole('button', { name: 'Renouveler' })).toBeEnabled()
++    expect(screen.getByText(/aucun jour n’est perdu/)).toBeInTheDocument()
++  })
++
++  it('ne propose pas de renouveler une période encore loin de son terme', async () => {
++    fetchTaggoSubscription.mockResolvedValue({
++      ok: true,
++      state: state({ expiringSoon: false, renewalAvailable: true }),
++    })
++
++    renderPanel()
++
++    expect(await screen.findByRole('button', { name: 'Renouveler' })).toBeDisabled()
++  })
++})
++
+ describe('TAGGO expiré', () => {
+   it('affiche « Expiré » et explique que la page publique est suspendue', async () => {
+     fetchTaggoSubscription.mockResolvedValue({
+@@ -121,7 +140,7 @@ describe('TAGGO expiré', () => {
+     expect(
+       screen.getByText(/Sa page publique est suspendue et ne redirige plus vers sa destination/),
+     ).toBeInTheDocument()
+-    expect(screen.getByText(/Un renouvellement doit être confirmé/)).toBeInTheDocument()
++    expect(screen.getByText(/Renouvelez-le pour le réactiver/)).toBeInTheDocument()
+   })
+ 
+   it('active le bouton de renouvellement', async () => {
+@@ -138,7 +157,7 @@ describe('TAGGO expiré', () => {
+     expect(button).toBeDisabled()
+   })
+ 
+-  it('affiche « prix non défini » plutôt qu’un montant', async () => {
++  it('explique que le renouvellement est indisponible plutôt que d’afficher un montant', async () => {
+     fetchTaggoSubscription.mockResolvedValue({
+       ok: true,
+       state: state({ status: 'expired', lifecycleStatus: 'expired' }),
+@@ -146,7 +165,27 @@ describe('TAGGO expiré', () => {
+ 
+     renderPanel()
+ 
+-    expect(await screen.findByText(/Le tarif de renouvellement n’est pas encore défini/)).toBeInTheDocument()
++    expect(await screen.findByText(/Le renouvellement n’est pas disponible pour le moment/)).toBeInTheDocument()
++  })
++
++  it('envoie vers la page de paiement Stripe après un clic', async () => {
++    fetchTaggoSubscription.mockResolvedValue({
++      ok: true,
++      state: state({ status: 'expired', lifecycleStatus: 'expired', renewalAvailable: true }),
++    })
++    requestTaggoRenewal.mockResolvedValue({ ok: true, checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_unit' })
++    const assign = vi.fn()
++    const original = window.location
++    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } })
++
++    try {
++      renderPanel()
++      fireEvent.click(await screen.findByRole('button', { name: 'Renouveler' }))
++
++      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_unit'))
++    } finally {
++      Object.defineProperty(window, 'location', { configurable: true, value: original })
++    }
+   })
+ 
+   it('n’active le bouton que si un tarif est configuré', async () => {
+diff --git a/src/features/subscriptions/TaggoSubscriptionPanel.tsx b/src/features/subscriptions/TaggoSubscriptionPanel.tsx
+index 2beaf58..ef3b2ed 100644
+--- a/src/features/subscriptions/TaggoSubscriptionPanel.tsx
++++ b/src/features/subscriptions/TaggoSubscriptionPanel.tsx
+@@ -4,14 +4,12 @@ import { Eyebrow } from '../../components/ui/Typography/Typography'
+ import {
+   fetchTaggoSubscription,
+   requestTaggoRenewal,
+-  setTaggoAutoRenew,
+ } from '../subscriptions/subscriptionClient'
+ import {
+   formatSubscriptionDate,
+   SUBSCRIPTION_DISPLAY_LABELS,
+   subscriptionFailureMessage,
+   toSubscriptionDisplay,
+-  type SubscriptionActionResult,
+   type SubscriptionReadResult,
+   type TaggoSubscriptionState,
+ } from '../subscriptions/subscriptionTypes'
+@@ -20,16 +18,15 @@ import './TaggoSubscriptionPanel.css'
+ /**
+  * ÉTAPE 12 — Panneau d'abonnement d'un TAGGO, dans le dashboard.
+  *
+- * Ce panneau affiche des FAITS servidor et propose deux actions qui ne sont que
+- * des INTENTIONS :
+- *   - « Renouveler » : demande de renouvellement manuel. Tant que le tarif n'est
+- *     pas configuré, elle est explicitement indisponible — aucun prix n'est
+- *     affiché, aucune commande n'est créée ;
+- *   - « Renouvellement automatique » : une préférence enregistrée côté serveur.
++ * Ce panneau affiche des FAITS serveur et propose une action qui n'est qu'une
++ * INTENTION :
++ *   - « Renouveler » : envoie le propriétaire vers une page de paiement Stripe.
++ *     Disponible quand la période est terminée ou se termine dans moins de
++ *     30 jours. La nouvelle année s'ajoute à la fin de la période en cours.
+  *
+- * Le panneau n'écrit JAMAIS de date ni de statut. Un TAGGO expiré ne peut pas
+- * être réactivé depuis ici : la réactivation suit un renouvellement confirmé
+- * côté serveur.
++ * Le panneau n'écrit JAMAIS de date ni de statut : la période n'est prolongée que
++ * par le webhook Stripe signé, une fois le paiement confirmé. Aucun montant n'est
++ * affiché ici : il appartient à Stripe.
+  */
+ 
+ export type TaggoSubscriptionPanelProps = {
+@@ -49,6 +46,9 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
+   const [actionMessage, setActionMessage] = useState('')
+   const [actionFailed, setActionFailed] = useState(false)
+   const [busy, setBusy] = useState(false)
++  const [renewalReturn] = useState(() =>
++    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('renewal'),
++  )
+ 
+   const loadState = useCallback(async () => {
+     const result: SubscriptionReadResult = await fetchTaggoSubscription(qrId)
+@@ -87,18 +87,31 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
+     }
+   }, [qrId])
+ 
+-  const runAction = async (action: () => Promise<SubscriptionActionResult>) => {
++  // Retour de Stripe : le webhook peut arriver quelques secondes après la redirection.
++  useEffect(() => {
++    if (renewalReturn !== 'success') return
++    let attempts = 0
++    const timer = window.setInterval(() => {
++      attempts += 1
++      void loadState()
++      if (attempts >= 5) window.clearInterval(timer)
++    }, 3000)
++    return () => window.clearInterval(timer)
++  }, [renewalReturn, loadState])
++
++  const startRenewal = async () => {
+     setBusy(true)
+     setActionMessage('')
+     setActionFailed(false)
+ 
+-    const result = await action()
+-
+-    setBusy(false)
++    const result = await requestTaggoRenewal(qrId)
+     if (result.ok) {
+-      await loadState()
++      // Page de paiement Stripe : on reste « occupé » jusqu'à la redirection.
++      window.location.assign(result.checkoutUrl)
+       return
+     }
++
++    setBusy(false)
+     setActionFailed(true)
+     setActionMessage(subscriptionFailureMessage(result.reason))
+   }
+@@ -132,7 +145,9 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
+ 
+   const { state } = load
+   const display = toSubscriptionDisplay(state)
+-  const canRenew = state.managed && state.status === 'expired'
++  const canRenew =
++    state.managed &&
++    (state.status === 'expired' || (state.status === 'active' && state.expiringSoon))
+ 
+   return (
+     <Card as="section" className="taggo-subscription" aria-labelledby="taggo-subscription-title">
+@@ -154,10 +169,6 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
+           <dt>Date d’expiration</dt>
+           <dd>{formatSubscriptionDate(state.endsAt)}</dd>
+         </div>
+-        <div>
+-          <dt>Renouvellement automatique</dt>
+-          <dd>{state.autoRenew ? 'Activé' : 'Désactivé'}</dd>
+-        </div>
+         <div>
+           <dt>Origine de la période</dt>
+           <dd>
+@@ -182,8 +193,26 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
+       {display === 'expired' ? (
+         <p className="taggo-subscription__note taggo-subscription__note--warning">
+           La période de ce TAGGO est terminée. Sa page publique est suspendue et ne
+-          redirige plus vers sa destination. Un renouvellement doit être confirmé pour
+-          le réactiver.
++          redirige plus vers sa destination. Renouvelez-le pour le réactiver.
++        </p>
++      ) : null}
++
++      {state.status === 'active' && state.expiringSoon ? (
++        <p className="taggo-subscription__note">
++          Cette période se termine bientôt. Renouveler maintenant ajoute une année à la
++          date d’expiration actuelle : aucun jour n’est perdu.
++        </p>
++      ) : null}
++
++      {renewalReturn === 'success' ? (
++        <p role="status" className="taggo-subscription__note">
++          Paiement reçu. La mise à jour de l’abonnement peut prendre quelques instants.
++        </p>
++      ) : null}
++
++      {renewalReturn === 'cancelled' ? (
++        <p role="status" className="taggo-subscription__note">
++          Paiement annulé. Aucun montant n’a été débité.
+         </p>
+       ) : null}
+ 
+@@ -199,34 +228,19 @@ export function TaggoSubscriptionPanel({ qrId, publicId }: TaggoSubscriptionPane
+           type="button"
+           className="primary-button"
+           disabled={busy || !canRenew || !state.renewalAvailable}
+-          onClick={() => void runAction(() => requestTaggoRenewal(qrId))}
++          onClick={() => void startRenewal()}
+         >
+           {state.renewalAvailable ? 'Renouveler' : 'Renouvellement indisponible'}
+         </button>
+ 
+         {canRenew && !state.renewalAvailable ? (
+           <p className="taggo-subscription__note">
+-            Le tarif de renouvellement n’est pas encore défini. Aucun paiement ne peut
+-            être effectué pour le moment.
++            Le renouvellement n’est pas disponible pour le moment. Aucun paiement ne peut
++            être effectué.
+           </p>
+         ) : null}
+       </div>
+ 
+-      {state.managed ? (
+-        <label className="taggo-subscription__auto-renew">
+-          <input
+-            type="checkbox"
+-            checked={state.autoRenew}
+-            disabled={busy}
+-            onChange={(event) => {
+-              const enabled = event.target.checked
+-              void runAction(() => setTaggoAutoRenew(qrId, enabled))
+-            }}
+-          />
+-          <span>Renouveler automatiquement chaque année</span>
+-        </label>
+-      ) : null}
+-
+       {actionMessage ? (
+         <p role="alert" className={actionFailed ? 'form-error' : 'taggo-subscription__note'}>
+           {actionMessage}
+diff --git a/src/features/subscriptions/subscriptionClient.test.ts b/src/features/subscriptions/subscriptionClient.test.ts
+index ba282ea..5e57248 100644
+--- a/src/features/subscriptions/subscriptionClient.test.ts
++++ b/src/features/subscriptions/subscriptionClient.test.ts
+@@ -147,11 +147,13 @@ describe('lecture de l’abonnement', () => {
+ 
+ describe('renouvellement manuel', () => {
+   it('n’envoie qu’une demande, sans montant ni durée', async () => {
+-    vi.mocked(fetch).mockResolvedValue(jsonResponse({ ok: true }))
++    vi.mocked(fetch).mockResolvedValue(
++      jsonResponse({ ok: true, checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_unit' }),
++    )
+ 
+     const result = await requestTaggoRenewal(QR_ID)
+ 
+-    expect(result).toEqual({ ok: true })
++    expect(result).toEqual({ ok: true, checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_unit' })
+     const [url, init] = vi.mocked(fetch).mock.calls[0]
+     expect(url).toBe(`/api/subscriptions/renew?qr_id=${QR_ID}`)
+     expect(init?.method).toBe('POST')
+@@ -159,6 +161,12 @@ describe('renouvellement manuel', () => {
+     expect(init?.body).toBeUndefined()
+   })
+ 
++  it('refuse toute adresse de paiement qui n’est pas une page Stripe', async () => {
++    vi.mocked(fetch).mockResolvedValue(jsonResponse({ ok: true, checkoutUrl: 'https://pirate.example/pay' }))
++
++    await expect(requestTaggoRenewal(QR_ID)).resolves.toEqual({ ok: false, reason: 'subscription_unavailable' })
++  })
++
+   it('remonte « renouvellement indisponible » sans créer de commande', async () => {
+     vi.mocked(fetch).mockResolvedValue(
+       jsonResponse({ ok: false, code: 'renewal_unavailable', message: 'Le renouvellement n’est pas encore disponible.' }, 503),
+diff --git a/src/features/subscriptions/subscriptionClient.ts b/src/features/subscriptions/subscriptionClient.ts
+index 6118a9e..7e49ba9 100644
+--- a/src/features/subscriptions/subscriptionClient.ts
++++ b/src/features/subscriptions/subscriptionClient.ts
+@@ -1,5 +1,6 @@
+ import { supabase } from '../../lib/supabase'
+ import {
++  type RenewalStartResult,
+   type SubscriptionActionResult,
+   type SubscriptionFailureReason,
+   type SubscriptionReadResult,
+@@ -132,10 +133,10 @@ export async function fetchTaggoSubscription(qrId: string): Promise<Subscription
+ /**
+  * Demande un renouvellement manuel.
+  *
+- * N'envoie qu'un `qr_id`. Ni montant, ni durée, ni date : le serveur refuse tant
+- * que le tarif n'est pas configuré, et ne déclare jamais un paiement réussi.
++ * N'envoie qu'un `qr_id`. Ni montant, ni durée, ni date : le serveur crée la
++ * session de paiement et ne déclare jamais un paiement réussi.
+  */
+-export async function requestTaggoRenewal(qrId: string): Promise<SubscriptionActionResult> {
++export async function requestTaggoRenewal(qrId: string): Promise<RenewalStartResult> {
+   if (!isTaggoId(qrId)) return { ok: false, reason: 'invalid_request' }
+ 
+   let response: Response
+@@ -159,7 +160,13 @@ export async function requestTaggoRenewal(qrId: string): Promise<SubscriptionAct
+     return { ok: false, reason: toFailureReason(isRecord(body) ? body.code : null) }
+   }
+ 
+-  return { ok: true }
++  // Seule une page de paiement Stripe est acceptée : jamais une adresse inconnue.
++  const url = body.checkoutUrl
++  if (typeof url !== 'string' || !url.startsWith('https://checkout.stripe.com/')) {
++    return { ok: false, reason: 'subscription_unavailable' }
++  }
++
++  return { ok: true, checkoutUrl: url }
+ }
+ 
+ /**
+diff --git a/src/features/subscriptions/subscriptionTypes.ts b/src/features/subscriptions/subscriptionTypes.ts
+index c9f6827..edae5b1 100644
+--- a/src/features/subscriptions/subscriptionTypes.ts
++++ b/src/features/subscriptions/subscriptionTypes.ts
+@@ -54,6 +54,11 @@ export type SubscriptionReadResult =
+   | { ok: true; state: TaggoSubscriptionState }
+   | { ok: false; reason: SubscriptionFailureReason }
+ 
++/** Démarrage du paiement : le navigateur est envoyé vers la page Stripe. */
++export type RenewalStartResult =
++  | { ok: true; checkoutUrl: string }
++  | { ok: false; reason: SubscriptionFailureReason }
++
+ export type SubscriptionActionResult =
+   | { ok: true }
+   | { ok: false; reason: SubscriptionFailureReason }
+diff --git a/src/lib/securityAudit.test.ts b/src/lib/securityAudit.test.ts
+index cc18420..b163488 100644
+--- a/src/lib/securityAudit.test.ts
++++ b/src/lib/securityAudit.test.ts
+@@ -1,7 +1,6 @@
+ import { readFileSync, readdirSync, statSync } from 'node:fs'
+ import { join, relative, resolve } from 'node:path'
+ import { describe, expect, it } from 'vitest'
+-import { RENEWAL_PRICE_CONFIGURED } from '../../api/_lib/subscriptionServer'
+ import { EMAIL_TYPES } from '../emails'
+ 
+ /**
+@@ -620,9 +619,6 @@ describe('audit de sécurité — abonnements TAGGO', () => {
+       expect(source, `${relative(root, file)} : Price ID`).not.toMatch(/\bprice_[A-Za-z0-9]{10,}/)
+       expect(source, `${relative(root, file)} : Product ID`).not.toMatch(/\bprod_[A-Za-z0-9]{10,}/)
+     }
+-
+-    // Le tarif de renouvellement n'est pas configuré : le drapeau est faux.
+-    expect(RENEWAL_PRICE_CONFIGURED).toBe(false)
+   })
+ 
+   it('ne déclare aucun montant en dur dans l’interface', () => {
+diff --git a/supabase/migrations/20261220000000_taggo_paid_renewals.sql b/supabase/migrations/20261220000000_taggo_paid_renewals.sql
+new file mode 100644
+index 0000000..8ab217f
+--- /dev/null
++++ b/supabase/migrations/20261220000000_taggo_paid_renewals.sql
+@@ -0,0 +1,125 @@
++-- Renouvellement annuel payant d'un TAGGO (paiement unique Stripe).
++--
++-- Le navigateur ne décide jamais d'une date ni d'un statut. Le webhook Stripe,
++-- après vérification de la signature, du propriétaire, du montant et de la devise,
++-- appelle UNE fonction SQL : `apply_paid_taggo_renewal`. Elle est atomique et
++-- idempotente (une session Stripe ne prolonge qu'une seule fois).
++--
++-- Pas de commande boutique ici : `orders` reste réservé aux achats de produits.
++-- `subscription_renewals` garde la trace de chaque paiement de renouvellement.
++
++create table if not exists public.subscription_renewals (
++  id uuid primary key default gen_random_uuid(),
++  -- Pas de suppression en cascade : la trace d'un paiement survit au TAGGO.
++  qr_code_id uuid references public.qr_codes(id) on delete set null,
++  -- Copie volontaire (sans clé étrangère) : preuve du compte payeur.
++  owner_id uuid not null,
++  stripe_session_id text not null unique,
++  stripe_payment_intent_id text,
++  stripe_price_id text not null,
++  amount_cents integer not null check (amount_cents > 0),
++  currency text not null check (currency = 'EUR'),
++  period_started_at timestamptz not null,
++  period_ends_at timestamptz not null,
++  created_at timestamptz not null default now()
++);
++
++alter table public.subscription_renewals enable row level security;
++-- Aucune politique : ni anon ni authenticated ne lisent cette table. Seul le
++-- serveur (service_role, qui contourne la RLS) y accède.
++
++revoke all on table public.subscription_renewals from anon, authenticated, service_role;
++grant select, insert on table public.subscription_renewals to service_role;
++
++create or replace function public.apply_paid_taggo_renewal(
++  p_qr_id uuid,
++  p_owner_id uuid,
++  p_session_id text,
++  p_payment_intent_id text,
++  p_price_id text,
++  p_amount_cents integer,
++  p_currency text
++)
++returns jsonb
++language plpgsql
++security definer set search_path = public
++as $$
++declare
++  current_sub public.subscriptions;
++  starts timestamptz;
++  renewed jsonb;
++  ends timestamptz;
++begin
++  if p_qr_id is null or p_owner_id is null
++     or coalesce(trim(p_session_id), '') = ''
++     or coalesce(trim(p_price_id), '') = ''
++     or p_amount_cents is null or p_amount_cents <= 0
++     or upper(coalesce(p_currency, '')) <> 'EUR' then
++    return jsonb_build_object('ok', false, 'reason', 'invalid_request');
++  end if;
++
++  -- Verrou sur le TAGGO : deux webhooks simultanés se mettent à la queue.
++  perform 1
++  from public.qr_codes q
++  where q.id = p_qr_id and q.owner_id = p_owner_id
++  for update;
++
++  if not found then
++    return jsonb_build_object('ok', false, 'reason', 'not_owner');
++  end if;
++
++  -- Idempotence : cette session a déjà prolongé la période.
++  if exists (
++    select 1 from public.subscription_renewals r where r.stripe_session_id = p_session_id
++  ) then
++    return jsonb_build_object('ok', true, 'already_applied', true);
++  end if;
++
++  -- Renouvellement anticipé : la nouvelle année s'ajoute à la fin de la période
++  -- encore valide, le client ne perd aucun jour. Sinon elle démarre maintenant.
++  starts := now();
++  select s.* into current_sub
++  from public.subscriptions s
++  where s.qr_code_id = p_qr_id;
++
++  if found and current_sub.status = 'active' and current_sub.ends_at > now() then
++    starts := current_sub.ends_at;
++  end if;
++
++  renewed := public.renew_taggo_subscription(p_qr_id, p_owner_id, starts, null, p_price_id);
++  if coalesce((renewed ->> 'ok')::boolean, false) is not true then
++    return renewed;
++  end if;
++  ends := (renewed ->> 'ends_at')::timestamptz;
++
++  insert into public.subscription_renewals (
++    qr_code_id, owner_id, stripe_session_id, stripe_payment_intent_id,
++    stripe_price_id, amount_cents, currency, period_started_at, period_ends_at
++  ) values (
++    p_qr_id, p_owner_id, p_session_id, nullif(trim(coalesce(p_payment_intent_id, '')), ''),
++    p_price_id, p_amount_cents, 'EUR', starts, ends
++  );
++
++  -- Rouvre la page publique d'un TAGGO expiré. Un TAGGO suspendu ou désactivé
++  -- volontairement par son propriétaire n'est PAS rouvert par un paiement.
++  update public.qr_codes q
++  set lifecycle_status = 'active',
++      status = 'active',
++      updated_at = now()
++  where q.id = p_qr_id
++    and q.owner_id = p_owner_id
++    and q.lifecycle_status = 'expired';
++
++  return jsonb_build_object(
++    'ok', true,
++    'already_applied', false,
++    'started_at', starts,
++    'ends_at', ends
++  );
++end;
++$$;
++
++revoke all on function public.apply_paid_taggo_renewal(uuid, uuid, text, text, text, integer, text)
++  from public, anon, authenticated;
++grant execute on function public.apply_paid_taggo_renewal(uuid, uuid, text, text, text, integer, text)
++  to service_role;
+diff --git a/supabase/tests/070_taggo_paid_renewal.sql b/supabase/tests/070_taggo_paid_renewal.sql
+new file mode 100644
+index 0000000..0056292
+--- /dev/null
++++ b/supabase/tests/070_taggo_paid_renewal.sql
+@@ -0,0 +1,65 @@
++begin;
++create extension if not exists pgtap with schema extensions;
++set local search_path = public, extensions;
++
++select plan(18);
++
++insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
++  ('77777777-7777-4777-8777-000000000077', 'renew-owner@example.invalid', now(), '{"full_name":"Owner"}'),
++  ('88888888-8888-4888-8888-000000000088', 'renew-other@example.invalid', now(), '{"full_name":"Other"}');
++
++-- A : TAGGO expiré. B : TAGGO actif qui expire dans 10 jours. C : TAGGO suspendu à la main.
++insert into public.qr_codes (id, public_id, status, is_public, title, destination_url) values
++  ('a0a0a0a0-0000-4000-8000-00000000000a', 'TGG-RENEWA1', 'draft', false, 'A', 'https://example.com/a'),
++  ('b0b0b0b0-0000-4000-8000-00000000000b', 'TGG-RENEWB1', 'draft', false, 'B', 'https://example.com/b'),
++  ('c0c0c0c0-0000-4000-8000-00000000000c', 'TGG-RENEWC1', 'draft', false, 'C', 'https://example.com/c');
++
++-- Un TAGGO naît draft ; l'état voulu est posé ensuite, comme le ferait le serveur.
++update public.qr_codes set owner_id = '77777777-7777-4777-8777-000000000077',
++  status = 'inactive', lifecycle_status = 'expired' where id = 'a0a0a0a0-0000-4000-8000-00000000000a';
++update public.qr_codes set owner_id = '77777777-7777-4777-8777-000000000077',
++  status = 'active', is_public = true, lifecycle_status = 'active' where id = 'b0b0b0b0-0000-4000-8000-00000000000b';
++update public.qr_codes set owner_id = '77777777-7777-4777-8777-000000000077',
++  status = 'inactive', lifecycle_status = 'suspended' where id = 'c0c0c0c0-0000-4000-8000-00000000000c';
++
++insert into public.subscriptions (qr_code_id, user_id, status, plan_name, source, started_at, ends_at, expired_at) values
++  ('a0a0a0a0-0000-4000-8000-00000000000a', '77777777-7777-4777-8777-000000000077', 'expired', 'taggo_annual', 'included', now() - interval '400 days', now() - interval '35 days', now() - interval '35 days'),
++  ('b0b0b0b0-0000-4000-8000-00000000000b', '77777777-7777-4777-8777-000000000077', 'active',  'taggo_annual', 'included', now() - interval '355 days', now() + interval '10 days', null),
++  ('c0c0c0c0-0000-4000-8000-00000000000c', '77777777-7777-4777-8777-000000000077', 'expired', 'taggo_annual', 'included', now() - interval '400 days', now() - interval '35 days', now() - interval '35 days');
++
++-- Droits : seul le serveur appelle la fonction.
++select ok(not has_function_privilege('anon', 'public.apply_paid_taggo_renewal(uuid,uuid,text,text,text,integer,text)', 'execute'), 'anon ne peut pas appeler apply_paid_taggo_renewal');
++select ok(not has_function_privilege('authenticated', 'public.apply_paid_taggo_renewal(uuid,uuid,text,text,text,integer,text)', 'execute'), 'authenticated ne peut pas appeler apply_paid_taggo_renewal');
++select ok(not has_table_privilege('authenticated', 'public.subscription_renewals', 'select'), 'authenticated ne lit pas subscription_renewals');
++select ok(not has_table_privilege('anon', 'public.subscription_renewals', 'select'), 'anon ne lit pas subscription_renewals');
++
++-- Refus : mauvais propriétaire, devise ou montant invalide.
++select is(public.apply_paid_taggo_renewal('a0a0a0a0-0000-4000-8000-00000000000a', '88888888-8888-4888-8888-000000000088', 'cs_test_other', 'pi_1', 'price_x', 1000, 'EUR') ->> 'reason', 'not_owner', 'un autre compte ne renouvelle pas ce TAGGO');
++select is(public.apply_paid_taggo_renewal('a0a0a0a0-0000-4000-8000-00000000000a', '77777777-7777-4777-8777-000000000077', 'cs_test_usd', 'pi_1', 'price_x', 1000, 'USD') ->> 'reason', 'invalid_request', 'une devise autre que EUR est refusée');
++select is(public.apply_paid_taggo_renewal('a0a0a0a0-0000-4000-8000-00000000000a', '77777777-7777-4777-8777-000000000077', 'cs_test_zero', 'pi_1', 'price_x', 0, 'EUR') ->> 'reason', 'invalid_request', 'un montant nul est refusé');
++select is((select count(*)::int from public.subscription_renewals), 0, 'aucun refus n’écrit de trace de paiement');
++
++-- A : TAGGO expiré, la période repart de maintenant et la page se rouvre.
++select is((public.apply_paid_taggo_renewal('a0a0a0a0-0000-4000-8000-00000000000a', '77777777-7777-4777-8777-000000000077', 'cs_test_a', 'pi_a', 'price_x', 1000, 'EUR') ->> 'ok')::boolean, true, 'le renouvellement d’un TAGGO expiré réussit');
++select is((select lifecycle_status from public.qr_codes where id = 'a0a0a0a0-0000-4000-8000-00000000000a'), 'active', 'le TAGGO expiré est de nouveau actif');
++select ok((select s.status = 'active' and s.source = 'renewal' and s.ends_at > now() + interval '364 days' from public.subscriptions s where s.qr_code_id = 'a0a0a0a0-0000-4000-8000-00000000000a'), 'la période est active, d’origine renouvellement, et dure un an');
++
++-- Idempotence : la même session ne prolonge qu’une fois.
++select is(
++  (select ends_at from public.subscriptions where qr_code_id = 'a0a0a0a0-0000-4000-8000-00000000000a'),
++  (select ends_at from public.subscriptions where qr_code_id = 'a0a0a0a0-0000-4000-8000-00000000000a' and public.apply_paid_taggo_renewal('a0a0a0a0-0000-4000-8000-00000000000a', '77777777-7777-4777-8777-000000000077', 'cs_test_a', 'pi_a', 'price_x', 1000, 'EUR') is not null),
++  'rejouer la même session ne déplace aucune date'
++);
++select is((select count(*)::int from public.subscription_renewals where stripe_session_id = 'cs_test_a'), 1, 'un seul enregistrement par session Stripe');
++
++-- B : renouvellement anticipé, la nouvelle année s’ajoute à la fin actuelle.
++select is((public.apply_paid_taggo_renewal('b0b0b0b0-0000-4000-8000-00000000000b', '77777777-7777-4777-8777-000000000077', 'cs_test_b', 'pi_b', 'price_x', 1000, 'EUR') ->> 'ok')::boolean, true, 'le renouvellement anticipé réussit');
++select ok((select s.ends_at > now() + interval '374 days' and s.ends_at < now() + interval '377 days' from public.subscriptions s where s.qr_code_id = 'b0b0b0b0-0000-4000-8000-00000000000b'), 'la nouvelle fin = ancienne fin + 1 an (aucun jour perdu)');
++select ok(public.taggo_subscription_allows_public('b0b0b0b0-0000-4000-8000-00000000000b'), 'la page publique reste ouverte pendant le renouvellement anticipé');
++
++-- C : un TAGGO suspendu à la main n’est pas rouvert par un paiement.
++select is((public.apply_paid_taggo_renewal('c0c0c0c0-0000-4000-8000-00000000000c', '77777777-7777-4777-8777-000000000077', 'cs_test_c', 'pi_c', 'price_x', 1000, 'EUR') ->> 'ok')::boolean, true, 'le paiement d’un TAGGO suspendu est enregistré');
++select is((select lifecycle_status from public.qr_codes where id = 'c0c0c0c0-0000-4000-8000-00000000000c'), 'suspended', 'mais un TAGGO suspendu n’est pas rouvert');
++
++select * from finish();
++rollback;
+diff --git a/tests/api/_lib/env.test.ts b/tests/api/_lib/env.test.ts
+index 4c405f4..bcdf8b9 100644
+--- a/tests/api/_lib/env.test.ts
++++ b/tests/api/_lib/env.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest'
+-import { assertTestModeKey, isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../../../api/_lib/env'
++import { assertTestModeKey, isRenewalConfigured, isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../../../api/_lib/env'
+ 
+ const TEST_ENV = {
+   STRIPE_SECRET_KEY: 'sk_test_placeholder',
+@@ -82,3 +82,28 @@ describe('isServerDatabaseConfigured', () => {
+     expect(isServerDatabaseConfigured(readServerEnv({} as NodeJS.ProcessEnv))).toBe(false)
+   })
+ })
++
++describe('isRenewalConfigured', () => {
++  const stripe = { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' }
++
++  it('exige Stripe configuré et un Price ID bien formé', () => {
++    const ok = readServerEnv({ ...stripe, STRIPE_RENEWAL_PRICE_ID: 'price_1AbCdEf' } as NodeJS.ProcessEnv)
++    expect(isRenewalConfigured(ok)).toBe(true)
++  })
++
++  it('reste indisponible sans Price ID', () => {
++    expect(isRenewalConfigured(readServerEnv(stripe as NodeJS.ProcessEnv))).toBe(false)
++  })
++
++  it('refuse un identifiant qui n’est pas un Price (produit, secret, texte libre)', () => {
++    for (const value of ['prod_123', 'sk_test_x', 'price_', 'price 123', '10 euros']) {
++      const env = readServerEnv({ ...stripe, STRIPE_RENEWAL_PRICE_ID: value } as NodeJS.ProcessEnv)
++      expect(isRenewalConfigured(env), value).toBe(false)
++    }
++  })
++
++  it('reste indisponible si Stripe lui-même n’est pas configuré', () => {
++    const env = readServerEnv({ STRIPE_RENEWAL_PRICE_ID: 'price_1AbCdEf' } as NodeJS.ProcessEnv)
++    expect(isRenewalConfigured(env)).toBe(false)
++  })
++})
+diff --git a/tests/api/_lib/subscriptionServer.test.ts b/tests/api/_lib/subscriptionServer.test.ts
+index e302a52..0ad4f5a 100644
+--- a/tests/api/_lib/subscriptionServer.test.ts
++++ b/tests/api/_lib/subscriptionServer.test.ts
+@@ -4,8 +4,9 @@ import {
+   daysUntil,
+   EXPIRING_SOON_DAYS,
+   getTaggoSubscriptionState,
+-  RENEWAL_PRICE_CONFIGURED,
+-  requestTaggoRenewal,
++  isRenewalDue,
++  applyPaidRenewal,
++  startTaggoRenewal,
+   setTaggoAutoRenew,
+   SUBSCRIPTION_PERIOD_MONTHS,
+   TAGGO_PLAN_LABEL,
+@@ -47,12 +48,6 @@ describe('constantes commerciales', () => {
+     expect(SUBSCRIPTION_PERIOD_MONTHS).toBe(12)
+   })
+ 
+-  it("ne déclare aucun prix de renouvellement configuré", () => {
+-    // Tant que TAGGO n'a pas arrêté de tarif, le renouvellement est indisponible.
+-    // C'est une valeur forcée, pas un oubli.
+-    expect(RENEWAL_PRICE_CONFIGURED).toBe(false)
+-  })
+-
+   it('n’utilise qu’un libellé technique de plan, jamais un nom d’offre', () => {
+     expect(TAGGO_PLAN_LABEL).toBe('taggo_annual')
+     expect(TAGGO_PLAN_LABEL).not.toMatch(/€|eur|centime|price/i)
+@@ -231,29 +226,176 @@ describe('lecture de l’état d’abonnement', () => {
+   })
+ })
+ 
+-describe('renouvellement manuel', () => {
+-  it('refuse tant qu’aucun tarif n’est configuré, sans créer de commande', async () => {
+-    const { client, calls } = fakeClient({ data: { ok: true, managed: true, subscription_status: 'expired' } })
++const EXPIRED_STATUS = {
++  ok: true,
++  managed: true,
++  subscription_status: 'expired',
++  ends_at: '2026-09-01T12:00:00.000Z',
++}
++
++function renewalDeps(client: SupabaseClient, overrides: Partial<{ priceId: string | undefined }> = {}) {
++  const createRenewalCheckoutSession = vi.fn(async () => ({
++    id: 'cs_test_unit',
++    url: 'https://checkout.stripe.com/c/pay/cs_test_unit',
++  }))
++  return {
++    createRenewalCheckoutSession,
++    deps: {
++      client,
++      stripe: { createRenewalCheckoutSession },
++      priceId: 'priceId' in overrides ? overrides.priceId : 'price_unit123',
++      appUrl: 'https://taggo.example/',
++    },
++  }
++}
++
++describe('quand un renouvellement a lieu d’être', () => {
++  const base = toTaggoSubscriptionState(
++    { ok: true, managed: true, subscription_status: 'active', ends_at: IN_200_DAYS },
++    true,
++    NOW,
++  )
++
++  it('accepte une période terminée', () => {
++    expect(isRenewalDue({ ...base, status: 'expired' })).toBe(true)
++  })
++
++  it('accepte une période qui se termine dans moins de 30 jours', () => {
++    const soon = toTaggoSubscriptionState(
++      { ok: true, managed: true, subscription_status: 'active', ends_at: IN_10_DAYS },
++      true,
++      NOW,
++    )
++    expect(isRenewalDue(soon)).toBe(true)
++  })
+ 
+-    const result = await requestTaggoRenewal(client, { qrId: QR_ID, ownerId: OWNER_ID })
++  it('refuse une période encore loin de son terme', () => {
++    expect(isRenewalDue(base)).toBe(false)
++  })
++
++  it('refuse un TAGGO sans période : il n’a jamais été vendu', () => {
++    expect(isRenewalDue({ ...base, managed: false, status: null })).toBe(false)
++  })
++})
++
++describe('démarrage du paiement de renouvellement', () => {
++  it('crée une session Stripe pour un TAGGO expiré, sans écrire quoi que ce soit', async () => {
++    const { client, calls } = fakeClient({ data: EXPIRED_STATUS })
++    const { deps, createRenewalCheckoutSession } = renewalDeps(client)
++
++    const result = await startTaggoRenewal(deps, { qrId: QR_ID, ownerId: OWNER_ID })
++
++    expect(result).toEqual({ ok: true, checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_unit' })
++    expect(createRenewalCheckoutSession).toHaveBeenCalledWith({
++      priceId: 'price_unit123',
++      qrId: QR_ID,
++      ownerId: OWNER_ID,
++      successUrl: `https://taggo.example/dashboard/qr/${QR_ID}?renewal=success`,
++      cancelUrl: `https://taggo.example/dashboard/qr/${QR_ID}?renewal=cancelled`,
++    })
++    // Seule une LECTURE de l'état : ni statut, ni date, ni période écrits ici.
++    expect(calls.map((call) => call.fn)).toEqual(['get_taggo_subscription_status'])
++  })
++
++  it('refuse sans Price configuré, avant toute lecture ou session', async () => {
++    const { client, calls } = fakeClient({ data: EXPIRED_STATUS })
++    const { deps, createRenewalCheckoutSession } = renewalDeps(client, { priceId: undefined })
++
++    const result = await startTaggoRenewal(deps, { qrId: QR_ID, ownerId: OWNER_ID })
+ 
+     expect(result).toEqual({ ok: false, reason: 'renewal_unavailable' })
+-    // Aucune écriture : ni statut, ni date, ni appel Stripe.
+     expect(calls).toHaveLength(0)
++    expect(createRenewalCheckoutSession).not.toHaveBeenCalled()
+   })
+ 
+-  it('ne renvoie aucun montant, aucune devise et aucune durée commerciale', async () => {
+-    const { client } = fakeClient({ data: { ok: true } })
++  it('refuse une période encore loin de son terme', async () => {
++    const { client } = fakeClient({
++      data: { ok: true, managed: true, subscription_status: 'active', ends_at: IN_200_DAYS },
++    })
++    const { deps, createRenewalCheckoutSession } = renewalDeps(client)
+ 
+-    const result = await requestTaggoRenewal(client, { qrId: QR_ID, ownerId: OWNER_ID })
++    const result = await startTaggoRenewal(deps, { qrId: QR_ID, ownerId: OWNER_ID })
+ 
+-    expect(JSON.stringify(result)).not.toMatch(/€|eur|cents|amount|price|prix/i)
++    expect(result).toEqual({ ok: false, reason: 'no_valid_subscription' })
++    expect(createRenewalCheckoutSession).not.toHaveBeenCalled()
+   })
+ 
+-  it('refuse un identifiant malformé', async () => {
+-    const result = await requestTaggoRenewal({} as SupabaseClient, { qrId: 'nope', ownerId: OWNER_ID })
++  it('refuse un TAGGO qui n’appartient pas au propriétaire', async () => {
++    const { client } = fakeClient({ data: { ok: false, reason: 'not_owner' } })
++    const { deps, createRenewalCheckoutSession } = renewalDeps(client)
++
++    const result = await startTaggoRenewal(deps, { qrId: OTHER_QR_ID, ownerId: OWNER_ID })
++
++    expect(result).toEqual({ ok: false, reason: 'not_owner' })
++    expect(createRenewalCheckoutSession).not.toHaveBeenCalled()
++  })
++
++  it('une panne Stripe devient « indisponible », jamais un succès', async () => {
++    const { client } = fakeClient({ data: EXPIRED_STATUS })
++    const { deps, createRenewalCheckoutSession } = renewalDeps(client)
++    createRenewalCheckoutSession.mockRejectedValue(new Error('stripe_down'))
++    vi.spyOn(console, 'error').mockImplementation(() => {})
++
++    const result = await startTaggoRenewal(deps, { qrId: QR_ID, ownerId: OWNER_ID })
++
++    expect(result).toEqual({ ok: false, reason: 'subscription_unavailable' })
++  })
++
++  it('refuse un identifiant malformé sans appeler le serveur', async () => {
++    const { deps, createRenewalCheckoutSession } = renewalDeps({} as SupabaseClient)
++
++    const result = await startTaggoRenewal(deps, { qrId: 'nope', ownerId: OWNER_ID })
+ 
+     expect(result).toEqual({ ok: false, reason: 'invalid_request' })
++    expect(createRenewalCheckoutSession).not.toHaveBeenCalled()
++  })
++})
++
++describe('application d’un renouvellement payé', () => {
++  const input = {
++    qrId: QR_ID,
++    ownerId: OWNER_ID,
++    sessionId: 'cs_test_unit',
++    paymentIntentId: 'pi_unit',
++    priceId: 'price_unit123',
++    amountCents: 1000,
++    currency: 'EUR',
++  }
++
++  it('transmet exactement les faits vérifiés à la fonction SQL', async () => {
++    const { client, calls } = fakeClient({ data: { ok: true, already_applied: false } })
++
++    const result = await applyPaidRenewal(client, input)
++
++    expect(result).toEqual({ ok: true, alreadyApplied: false })
++    expect(calls[0].fn).toBe('apply_paid_taggo_renewal')
++    expect(calls[0].args).toEqual({
++      p_qr_id: QR_ID,
++      p_owner_id: OWNER_ID,
++      p_session_id: 'cs_test_unit',
++      p_payment_intent_id: 'pi_unit',
++      p_price_id: 'price_unit123',
++      p_amount_cents: 1000,
++      p_currency: 'EUR',
++    })
++  })
++
++  it('reconnaît une session déjà appliquée', async () => {
++    const { client } = fakeClient({ data: { ok: true, already_applied: true } })
++
++    await expect(applyPaidRenewal(client, input)).resolves.toEqual({ ok: true, alreadyApplied: true })
++  })
++
++  it('remonte un refus métier', async () => {
++    const { client } = fakeClient({ data: { ok: false, reason: 'not_owner' } })
++
++    await expect(applyPaidRenewal(client, input)).resolves.toEqual({ ok: false, reason: 'not_owner' })
++  })
++
++  it('relance une erreur technique pour que Stripe réessaie', async () => {
++    const { client } = fakeClient({ error: { message: 'boom' } })
++
++    await expect(applyPaidRenewal(client, input)).rejects.toThrow('renewal_rpc_failed')
+   })
+ })
+ 
+@@ -330,16 +472,6 @@ describe('le client ne peut pas écrire d’état financier', () => {
+     }
+   })
+ 
+-  it('le renouvellement manuel n’appelle aucune fonction d’écriture du tout', async () => {
+-    const { client, calls } = fakeClient({ data: true })
+-
+-    const outcome = await requestTaggoRenewal(client, { qrId: QR_ID, ownerId: OWNER_ID })
+-
+-    // Aucune commande créée, aucune période prolongée, aucun statut déclaré.
+-    expect(calls).toHaveLength(0)
+-    expect(outcome).toEqual({ ok: false, reason: 'renewal_unavailable' })
+-  })
+-
+   it('aucune fonction n’écrit la période depuis une intention du client', async () => {
+     // `set_taggo_auto_renew` ne touche QUE `auto_renew` : c'est la seule et unique
+     // fonction d'écriture atteignable depuis une intention du client. Aucune
+diff --git a/tests/api/_lib/webhook.test.ts b/tests/api/_lib/webhook.test.ts
+index b0b56ec..6bfd7b7 100644
+--- a/tests/api/_lib/webhook.test.ts
++++ b/tests/api/_lib/webhook.test.ts
+@@ -262,3 +262,137 @@ describe('processStripeEvent', () => {
+     expect(context.finishEvent).toHaveBeenCalledWith('evt_15', 'failed', 'unexpected_error')
+   })
+ })
++
++describe('processStripeEvent : renouvellement annuel', () => {
++  const QR_ID = '11111111-1111-4111-8111-111111111111'
++  const OWNER_ID = '33333333-3333-4333-8333-333333333333'
++
++  function renewalEvent(overrides: Record<string, unknown> = {}, metadata: Record<string, string> = {}, eventId = 'evt_r1'): StripeEvent {
++    return {
++      id: eventId,
++      type: 'checkout.session.completed',
++      data: {
++        object: {
++          id: 'cs_test_renewal',
++          amount_total: 1000,
++          currency: 'eur',
++          payment_status: 'paid',
++          payment_intent: 'pi_test_r',
++          metadata: {
++            kind: 'subscription_renewal',
++            qr_id: QR_ID,
++            owner_id: OWNER_ID,
++            price_id: 'price_unit123',
++            expected_amount_cents: '1000',
++            ...metadata,
++          },
++          ...overrides,
++        },
++      },
++    }
++  }
++
++  function renewalDeps(overrides: Partial<WebhookDeps> = {}) {
++    return {
++      ...deps(),
++      applyRenewal: vi.fn(async () => ({ ok: true as const, alreadyApplied: false })),
++      ...overrides,
++    }
++  }
++
++  it('prolonge la période avec les faits vérifiés, sans toucher aux commandes', async () => {
++    const context = renewalDeps()
++
++    const outcome = await processStripeEvent(context, renewalEvent())
++
++    expect(outcome).toEqual({ status: 'processed', paid: false })
++    expect(context.applyRenewal).toHaveBeenCalledWith({
++      qrId: QR_ID,
++      ownerId: OWNER_ID,
++      sessionId: 'cs_test_renewal',
++      paymentIntentId: 'pi_test_r',
++      priceId: 'price_unit123',
++      amountCents: 1000,
++      currency: 'EUR',
++    })
++    expect(context.findOrder).not.toHaveBeenCalled()
++    expect(context.markOrderPaid).not.toHaveBeenCalled()
++    expect(context.reserveTaggos).not.toHaveBeenCalled()
++    expect(context.finishEvent).toHaveBeenCalledWith('evt_r1', 'processed', null)
++  })
++
++  it('ignore un événement déjà traité : aucun second renouvellement', async () => {
++    const context = renewalDeps({ beginEvent: vi.fn(async () => false) })
++
++    const outcome = await processStripeEvent(context, renewalEvent())
++
++    expect(outcome.status).toBe('ignored')
++    expect(context.applyRenewal).not.toHaveBeenCalled()
++  })
++
++  it('n’applique rien tant que le paiement n’est pas confirmé', async () => {
++    const context = renewalDeps()
++
++    const outcome = await processStripeEvent(context, renewalEvent({ payment_status: 'unpaid' }))
++
++    expect(outcome.status).toBe('ignored')
++    expect(context.applyRenewal).not.toHaveBeenCalled()
++  })
++
++  it('rejette un montant payé différent du montant attendu', async () => {
++    const context = renewalDeps()
++
++    const outcome = await processStripeEvent(context, renewalEvent({ amount_total: 1 }))
++
++    expect(outcome).toMatchObject({ status: 'rejected', detail: 'amount_mismatch' })
++    expect(context.applyRenewal).not.toHaveBeenCalled()
++  })
++
++  it('rejette une devise autre que EUR', async () => {
++    const context = renewalDeps()
++
++    const outcome = await processStripeEvent(context, renewalEvent({ currency: 'usd' }))
++
++    expect(outcome).toMatchObject({ status: 'rejected', detail: 'currency_mismatch' })
++    expect(context.applyRenewal).not.toHaveBeenCalled()
++  })
++
++  it('rejette des métadonnées incomplètes ou malformées', async () => {
++    for (const metadata of [{ qr_id: 'pas-un-uuid' }, { owner_id: '' }, { price_id: 'prix' }, { expected_amount_cents: '-5' }]) {
++      const context = renewalDeps()
++
++      const outcome = await processStripeEvent(context, renewalEvent({}, metadata))
++
++      expect(outcome, JSON.stringify(metadata)).toMatchObject({ status: 'rejected', detail: 'invalid_renewal_metadata' })
++      expect(context.applyRenewal).not.toHaveBeenCalled()
++    }
++  })
++
++  it('rejette un refus métier de la base (mauvais propriétaire)', async () => {
++    const context = renewalDeps({ applyRenewal: vi.fn(async () => ({ ok: false as const, reason: 'not_owner' })) })
++
++    const outcome = await processStripeEvent(context, renewalEvent())
++
++    expect(outcome).toMatchObject({ status: 'rejected', detail: 'not_owner' })
++    expect(stripeWebhookHttpStatus(outcome.status)).toBe(400)
++  })
++
++  it('reste réessayable par Stripe sur une erreur technique', async () => {
++    const context = renewalDeps({ applyRenewal: vi.fn(async () => { throw new Error('db_down') }) })
++
++    const outcome = await processStripeEvent(context, renewalEvent())
++
++    expect(outcome.status).toBe('failed')
++    expect(stripeWebhookHttpStatus(outcome.status)).toBe(500)
++    expect(context.finishEvent).toHaveBeenCalledWith('evt_r1', 'failed', 'unexpected_error')
++  })
++
++  it('ne peut pas se faire passer pour une commande boutique', async () => {
++    const context = renewalDeps()
++
++    await processStripeEvent(context, renewalEvent({}, { order_id: ORDER_ID }))
++
++    expect(context.markOrderPaid).not.toHaveBeenCalled()
++    expect(context.applyRenewal).toHaveBeenCalledTimes(1)
++  })
++})
+diff --git a/tests/api/subscriptions/subscriptionsApi.test.ts b/tests/api/subscriptions/subscriptionsApi.test.ts
+index a459edb..5af540a 100644
+--- a/tests/api/subscriptions/subscriptionsApi.test.ts
++++ b/tests/api/subscriptions/subscriptionsApi.test.ts
+@@ -1,6 +1,5 @@
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import type { ApiRequest, ApiResponse } from '../../../api/_lib/types'
+-import { RENEWAL_PRICE_CONFIGURED } from '../../../api/_lib/subscriptionServer'
+ 
+ /**
+  * ÉTAPE 12 — Tests des endpoints d'abonnement.
+@@ -11,7 +10,8 @@ import { RENEWAL_PRICE_CONFIGURED } from '../../../api/_lib/subscriptionServer'
+ 
+ const resolveAuthenticatedUser = vi.fn()
+ const getTaggoSubscriptionState = vi.fn()
+-const requestTaggoRenewal = vi.fn()
++const startTaggoRenewal = vi.fn()
++const renewalConfigured = vi.fn(() => true)
+ const setTaggoAutoRenew = vi.fn()
+ 
+ vi.mock('../../../api/_lib/env', () => ({
+@@ -19,11 +19,18 @@ vi.mock('../../../api/_lib/env', () => ({
+     supabaseUrl: 'https://project.supabase.co',
+     supabaseServiceRoleKey: 'service-role-test-key',
+     appUrl: 'https://taggo.example',
++    stripeSecretKey: 'sk_test_unit',
++    stripeRenewalPriceId: 'price_unit123',
+     emailProviderName: undefined,
+     emailProviderApiKey: undefined,
+   }),
+   isServerDatabaseConfigured: () => true,
+   isStripeConfigured: () => true,
++  isRenewalConfigured: () => renewalConfigured(),
++}))
++
++vi.mock('../../../api/_lib/stripeGateway', () => ({
++  createStripeGateway: () => ({}),
+ }))
+ 
+ vi.mock('../../../api/_lib/supabaseAdmin', () => ({
+@@ -40,7 +47,7 @@ vi.mock('../../../api/_lib/subscriptionServer', async () => {
+   return {
+     ...actual,
+     getTaggoSubscriptionState: (client: unknown, input: unknown) => getTaggoSubscriptionState(client, input),
+-    requestTaggoRenewal: (client: unknown, input: unknown) => requestTaggoRenewal(client, input),
++    startTaggoRenewal: (deps: unknown, input: unknown) => startTaggoRenewal(deps, input),
+     setTaggoAutoRenew: (client: unknown, input: unknown) => setTaggoAutoRenew(client, input),
+   }
+ })
+@@ -77,7 +84,7 @@ beforeEach(() => {
+       expiredAt: '2026-09-01T12:00:00.000Z',
+       lifecycleStatus: 'expired',
+       expiringSoon: false,
+-      renewalAvailable: RENEWAL_PRICE_CONFIGURED,
++      renewalAvailable: false,
+     },
+   })
+ })
+@@ -160,28 +167,62 @@ describe('GET /api/subscriptions/taggo', () => {
+ })
+ 
+ describe('POST /api/subscriptions/renew', () => {
+-  it('refuse tant qu’aucun tarif n’est configuré', async () => {
++  const CHECKOUT_URL = 'https://checkout.stripe.com/c/pay/cs_test_unit'
++
++  it('refuse tant que le Price Stripe n’est pas configuré, sans créer de session', async () => {
+     const { default: handler } = await import('../../../api/_subscriptions/renew')
+-    requestTaggoRenewal.mockResolvedValue({ ok: false, reason: 'renewal_unavailable' })
++    renewalConfigured.mockReturnValueOnce(false)
+ 
+     const response = await handler(request({ method: 'POST' }))
+ 
+     expect(response.status).toBe(503)
+     expect(bodyOf(response).code).toBe('renewal_unavailable')
++    expect(startTaggoRenewal).not.toHaveBeenCalled()
+   })
+ 
+-  it('ne déclare jamais un paiement réussi', async () => {
++  it('renvoie l’adresse de paiement, avec le propriétaire déduit du JWT', async () => {
+     const { default: handler } = await import('../../../api/_subscriptions/renew')
+-    requestTaggoRenewal.mockResolvedValue({ ok: false, reason: 'renewal_unavailable' })
++    startTaggoRenewal.mockResolvedValue({ ok: true, checkoutUrl: CHECKOUT_URL })
+ 
+-    const response = await handler(request({ method: 'POST' }))
+-    const body = bodyOf(response)
++    const response = await handler(
++      request({ method: 'POST', query: { qr_id: QR_ID, owner_id: OTHER_USER_ID } }),
++    )
++
++    expect(response.status).toBe(200)
++    expect(bodyOf(response)).toEqual({ ok: true, checkoutUrl: CHECKOUT_URL })
++    expect(startTaggoRenewal).toHaveBeenCalledWith(
++      expect.objectContaining({ priceId: 'price_unit123' }),
++      { qrId: QR_ID, ownerId: USER_ID },
++    )
++  })
+ 
+-    // Jamais `ok: true`, jamais un statut de commande, jamais de Stripe.
+-    expect(body.ok).toBe(false)
++  it('ne déclare jamais un paiement réussi ni une date prolongée', async () => {
++    const { default: handler } = await import('../../../api/_subscriptions/renew')
++    startTaggoRenewal.mockResolvedValue({ ok: true, checkoutUrl: CHECKOUT_URL })
++
++    const body = bodyOf(await handler(request({ method: 'POST' })))
++
++    expect(Object.keys(body).sort()).toEqual(['checkoutUrl', 'ok'])
+     expect(body).not.toMatchObject({ paid: true })
+-    expect(body).not.toMatchObject({ status: 'paid' })
+-    expect(JSON.stringify(body)).not.toMatch(/stripe|payment_intent|checkout/i)
++  })
++
++  it('traduit un renouvellement sans objet en 409', async () => {
++    const { default: handler } = await import('../../../api/_subscriptions/renew')
++    startTaggoRenewal.mockResolvedValue({ ok: false, reason: 'no_valid_subscription' })
++
++    const response = await handler(request({ method: 'POST' }))
++
++    expect(response.status).toBe(409)
++    expect(bodyOf(response).code).toBe('no_valid_subscription')
++  })
++
++  it('refuse un TAGGO appartenant à quelqu’un d’autre', async () => {
++    const { default: handler } = await import('../../../api/_subscriptions/renew')
++    startTaggoRenewal.mockResolvedValue({ ok: false, reason: 'not_owner' })
++
++    const response = await handler(request({ method: 'POST' }))
++
++    expect(response.status).toBe(403)
+   })
+ 
+   it('refuse une requête sans JWT', async () => {
+@@ -191,7 +232,7 @@ describe('POST /api/subscriptions/renew', () => {
+     const response = await handler(request({ method: 'POST', headers: {} }))
+ 
+     expect(response.status).toBe(401)
+-    expect(requestTaggoRenewal).not.toHaveBeenCalled()
++    expect(startTaggoRenewal).not.toHaveBeenCalled()
+   })
+ 
+   it('refuse une méthode autre que POST', async () => {
+@@ -200,7 +241,7 @@ describe('POST /api/subscriptions/renew', () => {
+     const response = await handler(request({ method: 'GET' }))
+ 
+     expect(response.status).toBe(405)
+-    expect(requestTaggoRenewal).not.toHaveBeenCalled()
++    expect(startTaggoRenewal).not.toHaveBeenCalled()
+   })
+ })
+ 
+-- 
+2.43.0
+

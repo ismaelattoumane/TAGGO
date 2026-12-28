@@ -2730,13 +2730,6 @@ CREATE POLICY "Owners can delete their QR codes" ON public.qr_codes FOR DELETE U
 
 
 --
--- Name: qr_codes Owners can insert their QR codes; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY "Owners can insert their QR codes" ON public.qr_codes FOR INSERT WITH CHECK (((auth.uid() = owner_id) AND (lifecycle_status = 'activated'::text)));
-
-
---
 -- Name: public_profiles Owners can manage their public profile; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -2930,7 +2923,7 @@ GRANT ALL ON SCHEMA public TO service_role;
 -- Name: TABLE qr_codes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,DELETE ON TABLE public.qr_codes TO authenticated;
+GRANT SELECT,DELETE ON TABLE public.qr_codes TO authenticated;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.qr_codes TO service_role;
 
 
@@ -2960,7 +2953,6 @@ GRANT UPDATE(description) ON TABLE public.qr_codes TO authenticated;
 --
 
 REVOKE ALL ON FUNCTION public.activate_taggo(p_public_id text) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.activate_taggo(p_public_id text) TO anon;
 GRANT ALL ON FUNCTION public.activate_taggo(p_public_id text) TO authenticated;
 GRANT ALL ON FUNCTION public.activate_taggo(p_public_id text) TO service_role;
 
@@ -2986,7 +2978,6 @@ GRANT ALL ON FUNCTION public.assign_taggo_to_customer(p_external_order_id text, 
 --
 
 REVOKE ALL ON FUNCTION public.assign_taggo_to_order_customer(p_order_id uuid, p_taggo_id uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.assign_taggo_to_order_customer(p_order_id uuid, p_taggo_id uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.assign_taggo_to_order_customer(p_order_id uuid, p_taggo_id uuid) TO service_role;
 
 
@@ -3034,7 +3025,6 @@ GRANT UPDATE(status) ON TABLE public.orders TO authenticated;
 --
 
 REVOKE ALL ON FUNCTION public.create_order() FROM PUBLIC;
-GRANT ALL ON FUNCTION public.create_order() TO authenticated;
 GRANT ALL ON FUNCTION public.create_order() TO service_role;
 
 
@@ -3229,7 +3219,6 @@ GRANT ALL ON FUNCTION public.reserve_taggo_for_order(p_external_order_id text, p
 --
 
 REVOKE ALL ON FUNCTION public.reserve_taggo_for_order_id(p_order_id uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.reserve_taggo_for_order_id(p_order_id uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.reserve_taggo_for_order_id(p_order_id uuid) TO service_role;
 
 

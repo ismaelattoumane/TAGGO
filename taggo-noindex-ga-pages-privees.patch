@@ -1,0 +1,299 @@
+From e8c35c016a65e513bad5192351637d16a62014fb Mon Sep 17 00:00:00 2001
+From: ismadvl-fr <contact@ismadvl.fr>
+Date: Sat, 19 Dec 2026 10:11:00 +0000
+Subject: [PATCH] =?UTF-8?q?fix(seo):=20staging=20et=20Previews=20non=20ind?=
+ =?UTF-8?q?exables=20;=20Google=20Analytics=20exclu=20des=20pages=20priv?=
+ =?UTF-8?q?=C3=A9es=20;=20robots.txt=20d=C3=A9doublonn=C3=A9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ robots.txt                                   | 30 ---------------
+ src/app/router.tsx                           | 12 +++++-
+ src/features/cookies/googleAnalytics.test.ts | 16 ++++++++
+ src/features/cookies/googleAnalytics.ts      | 40 ++++++++++++++++++--
+ src/lib/productionHost.test.ts               | 18 +++++++++
+ src/lib/productionHost.ts                    | 15 ++++++++
+ src/lib/usePageSeo.test.tsx                  | 14 +++++++
+ src/lib/usePageSeo.ts                        |  5 ++-
+ src/main.tsx                                 |  6 +++
+ 9 files changed, 119 insertions(+), 37 deletions(-)
+ delete mode 100644 robots.txt
+ create mode 100644 src/lib/productionHost.test.ts
+ create mode 100644 src/lib/productionHost.ts
+
+diff --git a/robots.txt b/robots.txt
+deleted file mode 100644
+index 8795c26..0000000
+--- a/robots.txt
++++ /dev/null
+@@ -1,30 +0,0 @@
+-# TAGGO — robots.txt (étape 10)
+-#
+-# Le site est une SPA : les pages publiques sont crawlables et leurs métadonnées
+-# (title, description, canonical, robots, Open Graph) sont écrites par
+-# `usePageSeo` après le rendu. Les routes privées sont bloquées ici ET marquées
+-# `noindex, nofollow` côté client.
+-#
+-# Une directive `Sitemap:` sera ajoutée ici dès que `APP_URL` sera renseignée
+-# (le endpoint /sitemap.xml refuse de répondre tant que le domaine n'est pas
+-# connu : aucune URL de sitemap n'est inventée).
+-
+-User-agent: *
+-Disallow: /dashboard
+-Disallow: /login
+-Disallow: /register
+-Disallow: /forgot-password
+-Disallow: /reset-password
+-Disallow: /cart
+-Disallow: /checkout
+-Disallow: /activate/
+-Allow: /shop
+-Allow: /about
+-Allow: /faq
+-Allow: /contact
+-Allow: /shipping
+-Allow: /legal/
+-Allow: /t/
+-Allow: /qr/
+-
+-Sitemap: https://taggo.space/sitemap.xml
+diff --git a/src/app/router.tsx b/src/app/router.tsx
+index fc4346e..a8b9d82 100644
+--- a/src/app/router.tsx
++++ b/src/app/router.tsx
+@@ -1,4 +1,6 @@
+-import { createBrowserRouter, RouterProvider } from 'react-router-dom'
++import { useEffect } from 'react'
++import { createBrowserRouter, RouterProvider, useLocation } from 'react-router-dom'
++import { syncAnalyticsPath } from '../features/cookies/googleAnalytics'
+ import App from '../App'
+ import { ProtectedRoute } from '../components/ProtectedRoute'
+ import { CreateQrPage } from '../pages/CreateQrPage'
+@@ -39,10 +41,16 @@ function GuestRoute({ children }: { children: React.ReactNode }) {
+   return user ? <Navigate to="/dashboard" replace /> : <>{children}</>
+ }
+ 
++function RootWithAnalyticsGuard() {
++  const { pathname } = useLocation()
++  useEffect(() => syncAnalyticsPath(pathname), [pathname])
++  return <App />
++}
++
+ const router = createBrowserRouter([
+   {
+     path: '/',
+-    element: <App />,
++    element: <RootWithAnalyticsGuard />,
+     children: [
+       { index: true, element: <LandingPage /> },
+       { path: 'login', element: <GuestRoute><LoginPage /></GuestRoute> },
+diff --git a/src/features/cookies/googleAnalytics.test.ts b/src/features/cookies/googleAnalytics.test.ts
+index 7e3ce03..f745b33 100644
+--- a/src/features/cookies/googleAnalytics.test.ts
++++ b/src/features/cookies/googleAnalytics.test.ts
+@@ -29,3 +29,19 @@ describe('Google Analytics soumis au consentement', () => {
+     expect(document.querySelectorAll('#taggo-ga')).toHaveLength(1)
+   })
+ })
++
++import { isAnalyticsExcludedPath } from './googleAnalytics'
++
++describe('pages exclues de Google Analytics', () => {
++  it('exclut les pages avec code TAGGO, compte ou paiement', () => {
++    for (const path of ['/t/TGG-TV8D7MG', '/activate/TGG-TV8D7MG', '/dashboard', '/dashboard/qr/abc', '/qr/TGG-1', '/login', '/cart', '/checkout']) {
++      expect(isAnalyticsExcludedPath(path), path).toBe(true)
++    }
++  })
++
++  it('laisse mesurer les pages publiques', () => {
++    for (const path of ['/', '/shop', '/shop/tshirt-taggo', '/faq', '/legal/privacy', '/about']) {
++      expect(isAnalyticsExcludedPath(path), path).toBe(false)
++    }
++  })
++})
+diff --git a/src/features/cookies/googleAnalytics.ts b/src/features/cookies/googleAnalytics.ts
+index edfd1b2..ee3ed36 100644
+--- a/src/features/cookies/googleAnalytics.ts
++++ b/src/features/cookies/googleAnalytics.ts
+@@ -1,18 +1,49 @@
++import { isProductionHost } from '../../lib/productionHost'
++
+ /**
+  * Google Analytics : chargé uniquement après consentement « Mesure d'audience »,
+  * et uniquement sur le domaine de production (ni staging, ni Preview, ni local).
+  */
+ export const GA_MEASUREMENT_ID = 'G-TZE5MS3M34'
+-const PRODUCTION_HOSTS = ['taggo.space', 'www.taggo.space']
+ const SCRIPT_ID = 'taggo-ga'
+ 
+ type GaWindow = Window & { dataLayer?: unknown[]; [key: `ga-disable-${string}`]: boolean }
+ 
+-export function applyAnalyticsConsent(granted: boolean, hostname = window.location.hostname): void {
+-  if (!PRODUCTION_HOSTS.includes(hostname)) return
++/**
++ * Pages où Google ne reçoit rien, même avec consentement : elles contiennent un
++ * code TAGGO, un identifiant ou des données de compte dans l'adresse.
++ */
++const EXCLUDED_PREFIXES = [
++  '/t/', '/qr/', '/activate', '/dashboard', '/login', '/register',
++  '/forgot-password', '/reset-password', '/cart', '/checkout',
++]
++
++export function isAnalyticsExcludedPath(pathname: string): boolean {
++  return EXCLUDED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`) || pathname === prefix.replace(/\/$/, ''))
++}
++
++let consentGranted = false
+ 
++function refreshDisableFlag(pathname: string): void {
+   const target = window as unknown as GaWindow
+-  target[`ga-disable-${GA_MEASUREMENT_ID}`] = !granted
++  target[`ga-disable-${GA_MEASUREMENT_ID}`] = !consentGranted || isAnalyticsExcludedPath(pathname)
++}
++
++/** À appeler à chaque navigation : bloque l'envoi sur les pages privées. */
++export function syncAnalyticsPath(pathname: string, hostname = window.location.hostname): void {
++  if (!isProductionHost(hostname)) return
++  refreshDisableFlag(pathname)
++}
++
++export function applyAnalyticsConsent(
++  granted: boolean,
++  hostname = window.location.hostname,
++  pathname = window.location.pathname,
++): void {
++  if (!isProductionHost(hostname)) return
++
++  consentGranted = granted
++  refreshDisableFlag(pathname)
+ 
+   if (!granted) {
+     removeAnalyticsCookies(hostname)
+@@ -20,6 +51,7 @@ export function applyAnalyticsConsent(granted: boolean, hostname = window.locati
+   }
+   if (document.getElementById(SCRIPT_ID)) return
+ 
++  const target = window as unknown as GaWindow
+   const dataLayer = (target.dataLayer ??= [])
+   // gtag.js attend l'objet `arguments` lui-même, pas un tableau.
+   const gtag: (...args: unknown[]) => void = function () {
+diff --git a/src/lib/productionHost.test.ts b/src/lib/productionHost.test.ts
+new file mode 100644
+index 0000000..0396022
+--- /dev/null
++++ b/src/lib/productionHost.test.ts
+@@ -0,0 +1,18 @@
++import { describe, expect, it } from 'vitest'
++import { shouldBlockIndexing } from './productionHost'
++
++describe('shouldBlockIndexing', () => {
++  it('laisse la production indexable', () => {
++    expect(shouldBlockIndexing('taggo.space')).toBe(false)
++    expect(shouldBlockIndexing('www.taggo.space')).toBe(false)
++  })
++
++  it('bloque le staging, les Previews et les domaines inconnus', () => {
++    expect(shouldBlockIndexing('taggo-git-staging-dvltracker-2008s-projects.vercel.app')).toBe(true)
++    expect(shouldBlockIndexing('autre-domaine.example')).toBe(true)
++  })
++
++  it('ignore le développement local', () => {
++    expect(shouldBlockIndexing('localhost')).toBe(false)
++  })
++})
+diff --git a/src/lib/productionHost.ts b/src/lib/productionHost.ts
+new file mode 100644
+index 0000000..481b72a
+--- /dev/null
++++ b/src/lib/productionHost.ts
+@@ -0,0 +1,15 @@
++/** Domaines publics de production. Tout autre hôte public (staging, Preview) est « hors production ». */
++export const PRODUCTION_HOSTS = ['taggo.space', 'www.taggo.space']
++
++export function isProductionHost(hostname: string): boolean {
++  return PRODUCTION_HOSTS.includes(hostname)
++}
++
++function isLocalHost(hostname: string): boolean {
++  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
++}
++
++/** Staging, Previews et tout domaine inconnu : jamais indexés. Le local n'est pas joignable par les robots. */
++export function shouldBlockIndexing(hostname: string): boolean {
++  return !isProductionHost(hostname) && !isLocalHost(hostname)
++}
+diff --git a/src/lib/usePageSeo.test.tsx b/src/lib/usePageSeo.test.tsx
+index e423cde..16f68fd 100644
+--- a/src/lib/usePageSeo.test.tsx
++++ b/src/lib/usePageSeo.test.tsx
+@@ -42,6 +42,20 @@ describe('usePageSeo', () => {
+     expect(readRobots()).toBe('index, follow')
+   })
+ 
++  it('garde hors index toute page d’un hôte hors production', () => {
++    const original = window.location
++    Object.defineProperty(window, 'location', {
++      configurable: true,
++      value: { ...original, hostname: 'taggo-git-staging.vercel.app', origin: 'https://taggo-git-staging.vercel.app' },
++    })
++    try {
++      render(<Probe />)
++      expect(readRobots()).toBe('noindex, nofollow')
++    } finally {
++      Object.defineProperty(window, 'location', { configurable: true, value: original })
++    }
++  })
++
+   it('keeps private pages out of the index', () => {
+     render(<Probe canonicalPath="/checkout" noindex />)
+     expect(readRobots()).toBe('noindex, nofollow')
+diff --git a/src/lib/usePageSeo.ts b/src/lib/usePageSeo.ts
+index 69dc14c..1138ee1 100644
+--- a/src/lib/usePageSeo.ts
++++ b/src/lib/usePageSeo.ts
+@@ -1,4 +1,5 @@
+ import { useEffect } from 'react'
++import { shouldBlockIndexing } from './productionHost'
+ 
+ /**
+  * TAGGO page metadata (title, description, canonical, robots, Open Graph,
+@@ -75,7 +76,9 @@ export function usePageSeo({
+ 
+     const robotsMeta = upsertMeta('meta[name="robots"]', 'name', 'robots')
+     const previousRobots = robotsMeta.content
+-    robotsMeta.content = noindex ? DEFAULT_ROBOTS : 'index, follow'
++    // Staging et Previews ne sont jamais indexables, quelle que soit la page.
++    const blocked = noindex || shouldBlockIndexing(window.location.hostname)
++    robotsMeta.content = blocked ? DEFAULT_ROBOTS : 'index, follow'
+ 
+     let canonical: HTMLLinkElement | null = null
+     /** Vrai si le <link> a été créé par ce hook (et doit donc être supprimé au démontage). */
+diff --git a/src/main.tsx b/src/main.tsx
+index eb275ac..c24a7d1 100644
+--- a/src/main.tsx
++++ b/src/main.tsx
+@@ -4,6 +4,7 @@ import './index.css'
+ import { AppRouter } from './app/router'
+ import { AnimatedFavicon } from './components/AnimatedFavicon'
+ import { readCookieConsent } from './features/cookies/cookieConsentState'
++import { shouldBlockIndexing } from './lib/productionHost'
+ import { applyAnalyticsConsent } from './features/cookies/googleAnalytics'
+ 
+ /**
+@@ -17,6 +18,11 @@ function BootScreen() {
+   return null
+ }
+ 
++// Filet pour les pages qui n'appellent pas usePageSeo : hors production, jamais indexé.
++if (shouldBlockIndexing(window.location.hostname)) {
++  document.querySelector('meta[name="robots"]')?.setAttribute('content', 'noindex, nofollow')
++}
++
+ try {
+   applyAnalyticsConsent(readCookieConsent(window.localStorage)?.analytics ?? false)
+ } catch {
+-- 
+2.43.0
+

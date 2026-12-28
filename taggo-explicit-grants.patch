@@ -1,0 +1,313 @@
+From 4b159105d39e2f9bcf5700795f6ca1a40fd3e79c Mon Sep 17 00:00:00 2001
+From: ISMADVL <contact@ismadvl.fr>
+Date: Mon, 14 Dec 2026 07:41:16 +0000
+Subject: [PATCH] =?UTF-8?q?feat(db):=20droits=20explicites=20de=20l'API=20?=
+ =?UTF-8?q?de=20donn=C3=A9es=20(anon/authenticated/service=5Frole)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Depuis le 30 mai 2026, Supabase n'accorde plus automatiquement ces rôles sur les nouveaux objets
+de public : un projet récent renvoie 403 (42501) à la clé serveur et aux utilisateurs connectés.
+La migration écrit explicitement, objet par objet, l'état que produisaient les migrations sous
+l'ancien comportement (DML + EXECUTE), sans TRUNCATE/REFERENCES/TRIGGER et avec des vues en
+lecture seule. Vérifiée sur PostgreSQL 16 : ancien régime et nouveau régime + migration donnent
+les mêmes privilèges effectifs ; les 214 assertions pgTAP du dépôt passent sur les deux.
+Test de garde src/lib/dataApiGrants.test.ts pour toute future table/fonction.
+---
+ src/lib/dataApiGrants.test.ts                 |  58 +++++
+ ...0261214000000_explicit_data_api_grants.sql | 217 ++++++++++++++++++
+ 2 files changed, 275 insertions(+)
+ create mode 100644 src/lib/dataApiGrants.test.ts
+ create mode 100644 supabase/migrations/20261214000000_explicit_data_api_grants.sql
+
+diff --git a/src/lib/dataApiGrants.test.ts b/src/lib/dataApiGrants.test.ts
+new file mode 100644
+index 0000000..6eb7bfa
+--- /dev/null
++++ b/src/lib/dataApiGrants.test.ts
+@@ -0,0 +1,58 @@
++import { readFileSync, readdirSync } from 'node:fs'
++import { resolve } from 'node:path'
++import { describe, expect, it } from 'vitest'
++
++/**
++ * Depuis le 30 mai 2026, Supabase n'accorde plus automatiquement `anon`,
++ * `authenticated` ni `service_role` sur les nouveaux objets de `public`. Un objet
++ * créé sans GRANT explicite donne un 403 (42501) sur un projet récent.
++ *
++ * Ce test échoue si une migration crée une table, une vue ou une fonction sans que
++ * ses droits soient écrits quelque part dans les migrations.
++ */
++const MIGRATIONS = resolve(__dirname, '../../supabase/migrations')
++const sql = readdirSync(MIGRATIONS)
++  .filter((file) => file.endsWith('.sql'))
++  .sort()
++  .map((file) => readFileSync(resolve(MIGRATIONS, file), 'utf8'))
++  .join('\n')
++  // Les commentaires ne comptent pas comme des droits.
++  .replace(/--[^\n]*/g, '')
++
++function names(pattern: RegExp): Set<string> {
++  return new Set([...sql.matchAll(pattern)].map((match) => String(match[1]).toLowerCase()))
++}
++
++const created = {
++  relations: names(/create\s+(?:or\s+replace\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?public\.([a-z_0-9]+)/gi),
++  functions: names(/create\s+(?:or\s+replace\s+)?function\s+public\.([a-z_0-9]+)\s*\(/gi),
++}
++const dropped = {
++  relations: names(/drop\s+(?:table|view)\s+(?:if\s+exists\s+)?public\.([a-z_0-9]+)/gi),
++  functions: names(/drop\s+function\s+(?:if\s+exists\s+)?public\.([a-z_0-9]+)\s*\(/gi),
++}
++
++function hasRelationGrant(name: string): boolean {
++  const pattern = new RegExp(`grant\\b[^;]*\\bon\\s+(?:table\\s+)?public\\.${name}\\b[^;]*\\bto\\b[^;]*service_role`, 'i')
++  return pattern.test(sql)
++}
++
++function hasFunctionRights(name: string): boolean {
++  return new RegExp(`revoke\\s+all\\s+on\\s+function\\s+public\\.${name}\\s*\\(`, 'i').test(sql)
++}
++
++describe('droits explicites de l’API de données', () => {
++  it('chaque table et vue de public a un GRANT explicite pour service_role', () => {
++    const missing = [...created.relations].filter((name) => !dropped.relations.has(name) && !hasRelationGrant(name))
++    expect(missing, `GRANT manquant pour : ${missing.join(', ')}`).toEqual([])
++  })
++
++  it('chaque fonction de public a ses droits écrits (REVOKE ALL puis GRANT EXECUTE)', () => {
++    const missing = [...created.functions].filter((name) => !dropped.functions.has(name) && !hasFunctionRights(name))
++    expect(missing, `droits manquants pour : ${missing.join(', ')}`).toEqual([])
++  })
++
++  it('n’utilise jamais un GRANT global qui annulerait les REVOKE de durcissement', () => {
++    expect(sql).not.toMatch(/grant\b[^;]*\bon\s+all\s+(?:tables|functions|sequences)\s+in\s+schema\s+public/i)
++  })
++})
+diff --git a/supabase/migrations/20261214000000_explicit_data_api_grants.sql b/supabase/migrations/20261214000000_explicit_data_api_grants.sql
+new file mode 100644
+index 0000000..e885265
+--- /dev/null
++++ b/supabase/migrations/20261214000000_explicit_data_api_grants.sql
+@@ -0,0 +1,217 @@
++-- =============================================================================
++-- Droits explicites de l'API de données (anon / authenticated / service_role)
++-- =============================================================================
++--
++-- POURQUOI
++-- --------
++-- Jusqu'au 30 mai 2026, Supabase accordait automatiquement ALL sur toute nouvelle
++-- table, séquence et fonction du schéma `public` à `anon`, `authenticated` et
++-- `service_role` (privilèges par défaut). Les migrations de TAGGO s'appuyaient sur
++-- ce comportement et ne retiraient ensuite que ce qui devait l'être.
++--
++-- Les projets créés depuis ne reçoivent plus ces droits : sur un projet neuf, la
++-- clé serveur et les utilisateurs connectés prennent un 403 (`42501`) sur chaque
++-- table (`permission denied for table ...`).
++--
++-- CE QUE FAIT CETTE MIGRATION
++-- ---------------------------
++-- Elle écrit EXPLICITEMENT l'état de privilèges que les migrations précédentes
++-- produisaient sous l'ancien comportement, objet par objet. Elle est sans effet
++-- fonctionnel sur un projet ancien et complète un projet récent.
++--
++-- Deux écarts volontaires avec l'ancien état, tous deux plus restrictifs :
++--   * TRUNCATE, REFERENCES et TRIGGER ne sont plus accordés à anon, authenticated
++--     ni service_role. L'API de données ne les utilise pas (PostgREST n'expose pas
++--     TRUNCATE) ; ils n'étaient là que par héritage du « GRANT ALL » par défaut.
++--   * Les vues sont en lecture seule (SELECT) pour les trois rôles.
++--
++-- Les droits de ligne restent régis par la RLS ; rien n'est modifié à ce niveau.
++--
++-- RÈGLE POUR LA SUITE
++-- -------------------
++-- Toute nouvelle table, séquence ou fonction de `public` doit recevoir ses GRANT
++-- dans sa propre migration ; `src/lib/dataApiGrants.test.ts` le vérifie.
++-- Ne pas utiliser `grant ... on all tables` : cela annulerait les REVOKE de
++-- durcissement ci-dessous.
++
++grant usage on schema public to anon, authenticated, service_role;
++
++-- ---------------------------------------------------------------------------
++-- Tables et vues
++-- ---------------------------------------------------------------------------
++
++revoke all on table public.email_events from anon, authenticated, service_role;
++grant select, insert, update, delete on table public.email_events to service_role;
++
++revoke all on table public.order_items from anon, authenticated, service_role;
++grant select on table public.order_items to anon;
++grant select on table public.order_items to authenticated;
++grant select, insert, update, delete on table public.order_items to service_role;
++
++revoke all on table public.orders from anon, authenticated, service_role;
++grant select, insert, delete on table public.orders to authenticated;
++grant select, insert, update, delete on table public.orders to service_role;
++grant update (status) on table public.orders to authenticated;
++
++revoke all on table public.product_variants from anon, authenticated, service_role;
++grant select on table public.product_variants to anon;
++grant select on table public.product_variants to authenticated;
++grant select, insert, update, delete on table public.product_variants to service_role;
++
++revoke all on table public.products from anon, authenticated, service_role;
++grant select on table public.products to anon;
++grant select on table public.products to authenticated;
++grant select, insert, update, delete on table public.products to service_role;
++
++revoke all on table public.profiles from anon, authenticated, service_role;
++grant select, insert, update, delete on table public.profiles to anon;
++grant select, insert, update, delete on table public.profiles to authenticated;
++grant select, insert, update, delete on table public.profiles to service_role;
++
++revoke all on table public.public_profiles from anon, authenticated, service_role;
++grant select on table public.public_profiles to anon;
++grant select, insert, update, delete on table public.public_profiles to authenticated;
++grant select, insert, update, delete on table public.public_profiles to service_role;
++
++revoke all on table public.public_taggo_cards from anon, authenticated, service_role;
++grant select on table public.public_taggo_cards to anon;
++grant select on table public.public_taggo_cards to authenticated;
++grant select on table public.public_taggo_cards to service_role;
++
++revoke all on table public.qr_codes from anon, authenticated, service_role;
++grant select, insert, delete on table public.qr_codes to authenticated;
++grant select, insert, update, delete on table public.qr_codes to service_role;
++grant update (destination_url, title, description) on table public.qr_codes to authenticated;
++
++revoke all on table public.stripe_webhook_events from anon, authenticated, service_role;
++grant select, insert, update, delete on table public.stripe_webhook_events to service_role;
++
++revoke all on table public.subscriptions from anon, authenticated, service_role;
++grant select on table public.subscriptions to authenticated;
++grant select, insert, update, delete on table public.subscriptions to service_role;
++
++revoke all on table public.subscriptions_unattached_archive from anon, authenticated, service_role;
++grant select, insert, update, delete on table public.subscriptions_unattached_archive to service_role;
++
++revoke all on table public.taggo_assignments from anon, authenticated, service_role;
++grant select, insert, update, delete on table public.taggo_assignments to service_role;
++
++revoke all on table public.taggo_scan_settings from anon, authenticated, service_role;
++grant select, insert, update, delete on table public.taggo_scan_settings to service_role;
++
++revoke all on table public.taggo_scans from anon, authenticated, service_role;
++grant select on table public.taggo_scans to authenticated;
++grant select, insert, update, delete on table public.taggo_scans to service_role;
++
++-- ---------------------------------------------------------------------------
++-- Fonctions (EXECUTE explicite ; PUBLIC n'en garde aucun)
++-- ---------------------------------------------------------------------------
++
++revoke all on function public.activate_taggo(text) from public, anon, authenticated, service_role;
++grant execute on function public.activate_taggo(text) to anon, authenticated, service_role;
++
++revoke all on function public.assign_taggo_to_customer(text,uuid) from public, anon, authenticated, service_role;
++grant execute on function public.assign_taggo_to_customer(text,uuid) to service_role;
++
++revoke all on function public.assign_taggo_to_order_customer(uuid,uuid) from public, anon, authenticated, service_role;
++grant execute on function public.assign_taggo_to_order_customer(uuid,uuid) to authenticated, service_role;
++
++revoke all on function public.assign_taggo_to_user(uuid) from public, anon, authenticated, service_role;
++grant execute on function public.assign_taggo_to_user(uuid) to service_role;
++
++revoke all on function public.begin_email_event(text,text,uuid,text,integer) from public, anon, authenticated, service_role;
++grant execute on function public.begin_email_event(text,text,uuid,text,integer) to service_role;
++
++revoke all on function public.begin_stripe_event(text,text,uuid) from public, anon, authenticated, service_role;
++grant execute on function public.begin_stripe_event(text,text,uuid) to service_role;
++
++revoke all on function public.create_order() from public, anon, authenticated, service_role;
++grant execute on function public.create_order() to authenticated, service_role;
++
++revoke all on function public.create_shop_order(jsonb) from public, anon, authenticated, service_role;
++grant execute on function public.create_shop_order(jsonb) to authenticated, service_role;
++
++revoke all on function public.expire_due_taggo_subscriptions() from public, anon, authenticated, service_role;
++grant execute on function public.expire_due_taggo_subscriptions() to service_role;
++
++revoke all on function public.finish_email_event(text,text,text) from public, anon, authenticated, service_role;
++grant execute on function public.finish_email_event(text,text,text) to service_role;
++
++revoke all on function public.finish_stripe_event(text,text,text) from public, anon, authenticated, service_role;
++grant execute on function public.finish_stripe_event(text,text,text) to service_role;
++
++revoke all on function public.generate_taggo_public_id() from public, anon, authenticated, service_role;
++grant execute on function public.generate_taggo_public_id() to service_role;
++
++revoke all on function public.get_confirmed_order_recipient(uuid) from public, anon, authenticated, service_role;
++grant execute on function public.get_confirmed_order_recipient(uuid) to service_role;
++
++revoke all on function public.get_public_taggo_state(text) from public, anon, authenticated, service_role;
++grant execute on function public.get_public_taggo_state(text) to anon, authenticated, service_role;
++
++revoke all on function public.get_shop_order_payment_status(uuid) from public, anon, authenticated, service_role;
++grant execute on function public.get_shop_order_payment_status(uuid) to authenticated, service_role;
++
++revoke all on function public.get_taggo_scan_stats(uuid,uuid,integer,text) from public, anon, authenticated, service_role;
++grant execute on function public.get_taggo_scan_stats(uuid,uuid,integer,text) to service_role;
++
++revoke all on function public.get_taggo_subscription_status(uuid,uuid) from public, anon, authenticated, service_role;
++grant execute on function public.get_taggo_subscription_status(uuid,uuid) to service_role;
++
++revoke all on function public.grant_included_taggo_period(uuid,timestamp with time zone) from public, anon, authenticated, service_role;
++grant execute on function public.grant_included_taggo_period(uuid,timestamp with time zone) to service_role;
++
++revoke all on function public.handle_new_user() from public, anon, authenticated, service_role;
++
++revoke all on function public.list_paid_orders_pending_taggos(integer) from public, anon, authenticated, service_role;
++grant execute on function public.list_paid_orders_pending_taggos(integer) to service_role;
++
++revoke all on function public.mark_shop_order_paid(uuid,text,text,integer,text) from public, anon, authenticated, service_role;
++grant execute on function public.mark_shop_order_paid(uuid,text,text,integer,text) to service_role;
++
++revoke all on function public.prevent_taggo_delete_if_in_use() from public, anon, authenticated, service_role;
++
++revoke all on function public.protect_profile_email() from public, anon, authenticated, service_role;
++
++revoke all on function public.protect_qr_codes_server_fields() from public, anon, authenticated, service_role;
++
++revoke all on function public.provision_taggo_stock(integer) from public, anon, authenticated, service_role;
++grant execute on function public.provision_taggo_stock(integer) to service_role;
++
++revoke all on function public.public_taggo_is_visible(uuid) from public, anon, authenticated, service_role;
++grant execute on function public.public_taggo_is_visible(uuid) to anon, authenticated, service_role;
++
++revoke all on function public.reactivate_taggo_subscription(uuid,uuid) from public, anon, authenticated, service_role;
++grant execute on function public.reactivate_taggo_subscription(uuid,uuid) to service_role;
++
++revoke all on function public.record_taggo_scan(text) from public, anon, authenticated, service_role;
++grant execute on function public.record_taggo_scan(text) to service_role;
++
++revoke all on function public.renew_taggo_subscription(uuid,uuid,timestamp with time zone,text,text) from public, anon, authenticated, service_role;
++grant execute on function public.renew_taggo_subscription(uuid,uuid,timestamp with time zone,text,text) to service_role;
++
++revoke all on function public.reserve_taggo_for_order(text,text) from public, anon, authenticated, service_role;
++grant execute on function public.reserve_taggo_for_order(text,text) to service_role;
++
++revoke all on function public.reserve_taggo_for_order_id(uuid) from public, anon, authenticated, service_role;
++grant execute on function public.reserve_taggo_for_order_id(uuid) to authenticated, service_role;
++
++revoke all on function public.reserve_taggos_for_paid_order(uuid,integer) from public, anon, authenticated, service_role;
++grant execute on function public.reserve_taggos_for_paid_order(uuid,integer) to service_role;
++
++revoke all on function public.set_taggo_auto_renew(uuid,uuid,boolean) from public, anon, authenticated, service_role;
++grant execute on function public.set_taggo_auto_renew(uuid,uuid,boolean) to service_role;
++
++revoke all on function public.set_taggo_status(uuid,text) from public, anon, authenticated, service_role;
++grant execute on function public.set_taggo_status(uuid,text) to authenticated, service_role;
++
++revoke all on function public.sync_profile_email_from_auth() from public, anon, authenticated, service_role;
++
++revoke all on function public.taggo_is_owned_by_current_user(uuid) from public, anon, authenticated, service_role;
++grant execute on function public.taggo_is_owned_by_current_user(uuid) to anon, authenticated, service_role;
++
++revoke all on function public.taggo_subscription_allows_public(uuid) from public, anon, authenticated, service_role;
++grant execute on function public.taggo_subscription_allows_public(uuid) to anon, authenticated, service_role;
++
++revoke all on function public.transition_taggo(uuid,text) from public, anon, authenticated, service_role;
++grant execute on function public.transition_taggo(uuid,text) to authenticated, service_role;
+-- 
+2.43.0
+
