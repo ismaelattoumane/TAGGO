@@ -1,6 +1,6 @@
 # E-mails
 
-Aucun envoi réel aujourd'hui : pas de fournisseur intégré.
+Envoi par Resend (confirmation de commande et formulaire de contact). Un envoi en échec n'est pas retenté automatiquement.
 
 | E-mail | Gabarit | Déclencheur |
 |---|---|---|
@@ -10,6 +10,7 @@ Aucun envoi réel aujourd'hui : pas de fournisseur intégré.
 | Bienvenue | oui | aucun |
 | Réinitialisation du mot de passe | oui + Supabase Auth | envoyé par Supabase Auth, configurer le SMTP |
 | Abonnement : expire bientôt, expiré, renouvelé | oui | aucun |
-| Activation TAGGO, échec de paiement, contact, suppression de compte | non | aucun |
+| Contact | texte simple | branché (`/api/contact`) |
+| Activation TAGGO, échec de paiement, suppression de compte | non | aucun |
 
 Anti-doublon : `email_events` (`dedupe_key`). Avant envoi : domaine taggo.space vérifié chez Resend, SPF, DKIM, DMARC. Le prénom par défaut est « TAGGO » quand le profil est vide (à revoir).
