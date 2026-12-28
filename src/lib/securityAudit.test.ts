@@ -173,7 +173,7 @@ describe('audit de sécurité — secrets', () => {
 })
 
 describe('audit de sécurité — surface serveur', () => {
-  it('n’expose aucun endpoint public permettant d’envoyer un email', () => {
+  it('n’expose que les points d’entrée déclarés', () => {
     const endpoints = listFiles(resolve(root, 'api'), ['.ts'])
       .filter((file) => !file.endsWith('.test.ts'))
       .filter((file) => !file.includes(`${join('_lib', '')}`))
@@ -195,12 +195,21 @@ describe('audit de sécurité — surface serveur', () => {
       'api/_subscriptions/renew.ts',
       'api/_subscriptions/taggo.ts',
       'api/analytics.ts',
+      // Formulaire de contact : seul envoi déclenchable sans compte.
+      'api/contact.ts',
       'api/cron/reconcile-paid-orders.ts',
       'api/orders/status.ts',
       'api/sitemap.ts',
       'api/stripe.ts',
       'api/subscriptions.ts',
     ])
+  })
+
+  it('n’envoie le formulaire de contact qu’à l’adresse de support, sous limite de débit', () => {
+    const contact = read(resolve(root, 'api/contact.ts'))
+    expect(contact).toContain('to: BUSINESS.supportEmail,')
+    expect(contact.match(/\bto:/g)).toHaveLength(1)
+    expect(contact).toContain('register_contact_attempt')
   })
 
   it('protège le cron de réconciliation par un secret Bearer et ne l’expose pas sans configuration', () => {

@@ -6,7 +6,6 @@ import { CONTACT_CHANNELS, CONTACT_SECTIONS, CONTACT_UPDATED_AT } from '../conte
 import { ContentBlocks } from '../features/content/ContentBlocks'
 import { ContentFooter, ContentHeader } from '../features/content/ContentShell'
 import {
-  buildContactMailto,
   EMPTY_CONTACT_FORM,
   validateContactForm,
   type ContactFormErrors,
@@ -17,37 +16,55 @@ import '../features/content/content.css'
 
 const TITLE = 'Contact TAGGO — Écrire à l’équipe'
 const DESCRIPTION =
-  'Contactez l’équipe TAGGO : canal de contact officiel, formulaire de rédaction de message et liens vers la FAQ, la livraison et les mentions légales.'
+  'Contactez l’équipe TAGGO : formulaire de contact, e-mail officiel et liens vers la FAQ, la livraison et les mentions légales.'
 
 const FIELD_LABELS: { name: keyof ContactFormValues; label: string; type: string }[] = [
   { name: 'name', label: 'Prénom', type: 'text' },
   { name: 'email', label: 'Email', type: 'email' },
+  { name: 'subject', label: 'Sujet', type: 'text' },
   { name: 'orderReference', label: 'Référence de commande (facultatif)', type: 'text' },
 ]
 
+type SendState = 'idle' | 'sending' | 'sent' | 'too_many' | 'failed'
+
 /**
- * ÉTAPE 10 — Page de contact (`/contact`).
- *
- * Le formulaire N'ENVOIE RIEN à un serveur TAGGO : il prépare un message dans la
- * messagerie du visiteur via `mailto:`. Les erreurs sont annoncées dans un
- * `role="alert"` et reliées au champ par `aria-describedby` / `aria-invalid`.
+ * Page de contact (`/contact`). Le message est envoyé à `/api/contact`, qui le
+ * transmet par e-mail sans le stocker.
  */
 export function ContactPage() {
   usePageSeo({ title: TITLE, description: DESCRIPTION, canonicalPath: '/contact' })
 
   const [values, setValues] = useState<ContactFormValues>(EMPTY_CONTACT_FORM)
   const [errors, setErrors] = useState<ContactFormErrors>({})
-  const [mailtoLink, setMailtoLink] = useState<string | null>(null)
+  const [state, setState] = useState<SendState>('idle')
+  const [website, setWebsite] = useState('')
 
   function update(name: keyof ContactFormValues, value: string) {
     setValues((current) => ({ ...current, [name]: value }))
   }
 
-  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const validationErrors = validateContactForm(values)
     setErrors(validationErrors)
-    setMailtoLink(Object.keys(validationErrors).length === 0 ? buildContactMailto(values) : null)
+    if (Object.keys(validationErrors).length > 0) return
+
+    setState('sending')
+    try {
+      const response = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...values, website }),
+      })
+      if (response.ok) {
+        setValues(EMPTY_CONTACT_FORM)
+        setState('sent')
+      } else {
+        setState(response.status === 429 ? 'too_many' : 'failed')
+      }
+    } catch {
+      setState('failed')
+    }
   }
 
   return (
@@ -92,11 +109,11 @@ export function ContactPage() {
 
         <section className="taggo-content__section" aria-labelledby="contact-formulaire">
           <h2 className="taggo-content__section-title" id="contact-formulaire">
-            Préparer un message
+            Envoyer un message
           </h2>
           <p className="taggo-content__paragraph">
-            Remplis ces champs : TAGGO prépare un message dans ta messagerie. Rien n’est envoyé ni
-            stocké par TAGGO, tu décides de l’envoyer.
+            Ton nom, ton adresse et ton message sont utilisés uniquement pour te répondre. Voir la{' '}
+            <Link to="/legal/privacy">politique de confidentialité</Link>.
           </p>
 
           <form className="taggo-contact__form" noValidate onSubmit={onSubmit}>
@@ -143,17 +160,28 @@ export function ContactPage() {
               ) : null}
             </div>
 
+            {/* Champ piège anti-robots : hors écran et hors navigation clavier. */}
+            <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px' }}>
+              <label htmlFor="contact-website">Ne pas remplir</label>
+              <input id="contact-website" tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} />
+            </div>
+
             <div>
-              <button type="submit" className="taggo-button taggo-button--primary">
-                Préparer le message
+              <button type="submit" className="taggo-button taggo-button--primary" disabled={state === 'sending'}>
+                {state === 'sending' ? 'Envoi en cours…' : 'Envoyer'}
               </button>
             </div>
 
             <div aria-live="polite">
-              {mailtoLink ? (
+              {state === 'sent' ? (
                 <p className="taggo-contact__hint" role="status">
-                  Ton message est prêt.{' '}
-                  <a href={mailtoLink}>Ouvre ta messagerie pour l’envoyer à {BUSINESS.supportEmail}</a>.
+                  Ton message a été envoyé. Nous répondrons à l’adresse indiquée.
+                </p>
+              ) : null}
+              {state === 'too_many' || state === 'failed' ? (
+                <p className="taggo-contact__error" role="alert">
+                  {state === 'too_many' ? 'Trop de messages envoyés. Réessaie plus tard ou' : 'L’envoi a échoué. Réessaie ou'}{' '}
+                  <a href={`mailto:${BUSINESS.supportEmail}`}>écris à {BUSINESS.supportEmail}</a>.
                 </p>
               ) : null}
             </div>
