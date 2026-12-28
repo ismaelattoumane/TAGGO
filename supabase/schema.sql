@@ -1472,6 +1472,32 @@ $$;
 
 
 --
+-- Name: register_contact_attempt(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.register_contact_attempt(p_key_hash text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  -- Sérialise les appels : sans verrou, des requêtes simultanées passeraient toutes.
+  perform pg_advisory_xact_lock(hashtext('register_contact_attempt'));
+
+  delete from public.contact_attempts where created_at < now() - interval '24 hours';
+
+  if (select count(*) from public.contact_attempts
+      where key_hash = p_key_hash and created_at > now() - interval '1 hour') >= 3
+     or (select count(*) from public.contact_attempts) >= 80 then
+    return false;
+  end if;
+
+  insert into public.contact_attempts (key_hash) values (p_key_hash);
+  return true;
+end;
+$$;
+
+
+--
 -- Name: renew_taggo_subscription(uuid, uuid, timestamp with time zone, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1915,6 +1941,32 @@ $$;
 
 
 --
+-- Name: contact_attempts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contact_attempts (
+    id bigint NOT NULL,
+    key_hash text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT contact_attempts_key_hash_check CHECK ((char_length(key_hash) = 64))
+);
+
+
+--
+-- Name: contact_attempts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.contact_attempts ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.contact_attempts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: email_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2170,6 +2222,14 @@ CREATE TABLE public.taggo_scans (
 
 
 --
+-- Name: contact_attempts contact_attempts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_attempts
+    ADD CONSTRAINT contact_attempts_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: email_events email_events_dedupe_key_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2359,6 +2419,13 @@ ALTER TABLE ONLY public.taggo_scan_settings
 
 ALTER TABLE ONLY public.taggo_scans
     ADD CONSTRAINT taggo_scans_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: contact_attempts_key_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX contact_attempts_key_idx ON public.contact_attempts USING btree (key_hash, created_at);
 
 
 --
@@ -2820,6 +2887,12 @@ CREATE POLICY "Users can view their own subscriptions" ON public.subscriptions F
 
 
 --
+-- Name: contact_attempts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.contact_attempts ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: email_events; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3199,6 +3272,14 @@ GRANT ALL ON FUNCTION public.record_taggo_scan(p_public_id text) TO service_role
 
 
 --
+-- Name: FUNCTION register_contact_attempt(p_key_hash text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.register_contact_attempt(p_key_hash text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.register_contact_attempt(p_key_hash text) TO service_role;
+
+
+--
 -- Name: FUNCTION renew_taggo_subscription(p_qr_id uuid, p_owner_id uuid, p_starts_at timestamp with time zone, p_stripe_subscription_id text, p_stripe_price_id text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -3281,6 +3362,22 @@ GRANT ALL ON FUNCTION public.taggo_subscription_allows_public(p_qr_id uuid) TO s
 REVOKE ALL ON FUNCTION public.transition_taggo(p_qr_id uuid, p_target_status text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.transition_taggo(p_qr_id uuid, p_target_status text) TO authenticated;
 GRANT ALL ON FUNCTION public.transition_taggo(p_qr_id uuid, p_target_status text) TO service_role;
+
+
+--
+-- Name: TABLE contact_attempts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.contact_attempts TO service_role;
+
+
+--
+-- Name: SEQUENCE contact_attempts_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON SEQUENCE public.contact_attempts_id_seq TO anon;
+GRANT ALL ON SEQUENCE public.contact_attempts_id_seq TO authenticated;
+GRANT ALL ON SEQUENCE public.contact_attempts_id_seq TO service_role;
 
 
 --
