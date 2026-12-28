@@ -55,8 +55,8 @@ select is(has_column_privilege('authenticated', 'public.qr_codes', 'public_id', 
   'authenticated n''a pas UPDATE sur public_id');
 select is(has_column_privilege('anon', 'public.qr_codes', 'lifecycle_status', 'UPDATE'), false,
   'anon n''a pas UPDATE sur lifecycle_status');
-select is(has_column_privilege('authenticated', 'public.qr_codes', 'owner_id', 'INSERT'), true,
-  'authenticated garde INSERT sur owner_id : la création d''un TAGGO reste possible');
+select is(has_column_privilege('authenticated', 'public.qr_codes', 'owner_id', 'INSERT'), false,
+  'authenticated n''a plus INSERT sur qr_codes : la création est réservée au serveur');
 
 -- Le contenu, lui, reste éditable : sinon le produit est cassé.
 select is(has_column_privilege('authenticated', 'public.qr_codes', 'title', 'UPDATE'), true,
@@ -128,13 +128,13 @@ select throws_ok(
 select throws_ok(
   $$insert into public.qr_codes (owner_id, public_id, status, lifecycle_status, is_public)
     values ('11111111-1111-4111-8111-000000000001', 'TGG-F4NEW01', 'active', 'active', true)$$,
-  '42501', 'qr_codes_must_be_created_as_draft',
+  '42501', NULL,
   'un client ne peut pas créer un TAGGO déjà actif et public'
 );
 select throws_ok(
   $$insert into public.qr_codes (owner_id, public_id, status, lifecycle_status, is_public, activated_at)
     values ('11111111-1111-4111-8111-000000000001', 'TGG-F4NEW02', 'draft', 'activated', false, now())$$,
-  '42501', 'qr_codes_server_fields_are_read_only',
+  '42501', NULL,
   'un client ne peut pas fournir activated_at à la création'
 );
 select throws_ok(
@@ -149,11 +149,11 @@ select throws_ok(
   'un client ne peut pas s''attribuer un TAGGO du stock'
 );
 
--- La création légitime d'un TAGGO fonctionne toujours.
-insert into public.qr_codes (owner_id, public_id, title, destination_url, lifecycle_status)
-values ('11111111-1111-4111-8111-000000000001', 'TGG-F4NEW04', 'nouveau', 'https://example.com/new', 'activated');
-select is((select count(*)::integer from public.qr_codes where public_id = 'TGG-F4NEW04'), 1,
-  'un client peut toujours créer son TAGGO');
+-- La création par le client est fermée (voir 080).
+select throws_ok(
+  $$insert into public.qr_codes (owner_id, public_id, title, destination_url, lifecycle_status)
+    values ('11111111-1111-4111-8111-000000000001', 'TGG-F4NEW04', 'nouveau', 'https://example.com/new', 'activated')$$,
+  '42501', NULL, 'un client ne peut plus créer de TAGGO');
 
 -- Le contenu légitime passe, et RLS interdit de toucher le TAGGO d'autrui.
 update public.qr_codes set title = 'titre legit' where public_id = 'TGG-F4TEST1';

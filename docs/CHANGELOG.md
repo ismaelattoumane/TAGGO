@@ -117,3 +117,7 @@ npm run build
 ```
 
 **Aucun breaking change** — toutes les données existantes compatible
+
+## 2026-12-26 — audit de pré-production
+- Sécurité : un client ne peut plus créer ni obtenir un TAGGO hors paiement (migration 20261226000000).
+- Voir docs/AUDIT_PRE_PRODUCTION.md.

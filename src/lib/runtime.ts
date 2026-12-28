@@ -30,7 +30,7 @@ export function getOriginForAuth(baseOrigin?: string): string {
     return window.location.origin
   }
 
-  return (baseOrigin ?? 'https://taggo-omega.vercel.app').replace(/\/+$/, '')
+  return (baseOrigin ?? 'https://taggo.space').replace(/\/+$/, '')
 }
 
 export function buildAuthRedirectUrl(pathname: string, baseOrigin?: string): string {

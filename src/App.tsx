@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { Analytics } from '@vercel/analytics/react'
 import { AuthProvider } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
+import { filterVercelEvent } from './features/cookies/vercelAnalytics'
 import { recordCurrentAppPath } from './lib/navigation'
 import './styles/tokens.css'
 import './components/Alert.css'
@@ -26,7 +27,7 @@ function App() {
     <AuthProvider>
       <CartProvider>
         <Outlet />
-        <Analytics />
+        <Analytics beforeSend={filterVercelEvent} />
       </CartProvider>
     </AuthProvider>
   )

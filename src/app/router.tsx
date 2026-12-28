@@ -3,7 +3,6 @@ import { createBrowserRouter, RouterProvider, useLocation } from 'react-router-d
 import { syncAnalyticsPath } from '../features/cookies/googleAnalytics'
 import App from '../App'
 import { ProtectedRoute } from '../components/ProtectedRoute'
-import { CreateQrPage } from '../pages/CreateQrPage'
 import { DashboardPage } from '../pages/DashboardPage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
@@ -106,12 +105,9 @@ const router = createBrowserRouter([
         ),
       },
       {
+        // Ancienne page « Nouveau QR » : les TAGGO ne sont plus créés par le client.
         path: 'dashboard/qr/new',
-        element: (
-          <ProtectedRoute>
-            <CreateQrPage />
-          </ProtectedRoute>
-        ),
+        element: <Navigate to="/dashboard" replace />,
       },
       {
         path: 'activate',

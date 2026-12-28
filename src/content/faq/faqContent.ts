@@ -227,7 +227,6 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
           'Modifier la destination de votre QR code.',
           'Configurer le contenu de votre page publique.',
           'Consulter les fonctionnalités disponibles pour chaque TAGGO.',
-          'Transférer un TAGGO selon les règles communiquées dans le dashboard.',
         ],
       },
       {
@@ -241,11 +240,12 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
       },
       {
         id: 'dashboard-abonnement',
-        question: "L'abonnement TAGGO est-il déjà disponible ?",
+        question: "Comment fonctionne l'abonnement TAGGO ?",
         answer: [
-          `Prix de l'abonnement : ${businessValue('subscriptionPrice')}.`,
-          "Les conditions de l'abonnement ne sont pas encore publiées. Aucun abonnement n'est souscrit ni facturé tant que ses conditions n'ont pas été publiées et acceptées.",
-          "L'idée d'une première année gratuite suivie d'un prix annuel n'est pas validée : ni la durée, ni le prix, ni les modalités de renouvellement ne sont arrêtés à ce stade.",
+          'La première année de service est incluse avec l’achat du produit.',
+          'Ensuite, le renouvellement est annuel et manuel : aucun prélèvement automatique n’est effectué. Il peut être payé à l’avance dans les 30 jours précédant l’échéance, et l’année s’ajoute alors à la période en cours.',
+          'Après expiration, la page publique du TAGGO n’est plus accessible.',
+          `Prix de l'abonnement (renouvellement) : ${businessValue('subscriptionPrice')}.`,
         ],
       },
     ],
