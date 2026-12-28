@@ -18,9 +18,7 @@ import type { EmailDraft } from './lineItems.js'
  * Un email qui annonce un prix alors que le tarif de renouvellement n'est pas
  * décidé serait une promesse commerciale inventée.
  *
- * Ces trois emails sont RENDUS mais jamais ENVOYÉS : le projet ne dispose
- * d'aucun déclencheur serveur planifié. Voir `docs/subscriptions.md`
- * § « Emails » pour le point laissé ouvert.
+ * Déclencheurs : voir `api/_lib/lifecycleEmails.ts`.
  */
 
 type SubscriptionKind = 'expiring' | 'expired' | 'renewed'
