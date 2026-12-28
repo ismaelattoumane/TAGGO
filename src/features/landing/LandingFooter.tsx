@@ -36,6 +36,8 @@ const TAGGO: FooterLink[] = [
 ]
 
 const LEGAL: FooterLink[] = [
+  // Mention imposée, disponible sur toutes les pages publiques (D. 221-5).
+  { label: 'Renoncer au contrat ici', href: '/retractation' },
   { label: 'Mentions légales', href: '/legal/notice' },
   { label: 'CGV', href: '/legal/terms' },
   { label: 'Politique de confidentialité', href: '/legal/privacy' },

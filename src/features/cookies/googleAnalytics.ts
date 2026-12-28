@@ -15,7 +15,7 @@ type GaWindow = Window & { dataLayer?: unknown[]; [key: `ga-disable-${string}`]:
  */
 const EXCLUDED_PREFIXES = [
   '/t/', '/qr/', '/activate', '/dashboard', '/login', '/register',
-  '/forgot-password', '/reset-password', '/cart', '/checkout',
+  '/forgot-password', '/reset-password', '/cart', '/checkout', '/retractation',
 ]
 
 export function isAnalyticsExcludedPath(pathname: string): boolean {

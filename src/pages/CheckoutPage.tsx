@@ -214,6 +214,10 @@ export function CheckoutPage() {
                     Payer avec Stripe (test)
                   </Button>
                   <p className="shop-checkout__note">
+                    Droit de rétractation : le bouton « <Link to="/retractation">Renoncer au contrat ici</Link> » est
+                    disponible en bas de chaque page. Conditions dans les <Link to="/legal/terms">CGV</Link>.
+                  </p>
+                  <p className="shop-checkout__note">
                     {checkoutAvailable
                       ? 'Vous allez être redirigé vers Stripe (mode test). Le montant est recalculé par nos serveurs avant tout débit.'
                       : 'Le paiement ouvrira dès la publication des prix officiels TAGGO.'}

@@ -195,7 +195,7 @@ export const legalTermsDocument: ContentDocument = {
         },
         {
           kind: 'paragraph',
-          text: "Pour exercer ce droit, le client doit notifier sa volonté de rétracter à TAGGO avant l'expiration du délai, par email à l'adresse de contact TAGGO ou via le formulaire de contact, en indiquant son intention de retourner le produit concerné.",
+          text: "Pour exercer ce droit, le client doit notifier sa volonté de rétracter à TAGGO avant l'expiration du délai, au moyen de la fonctionnalité en ligne « Renoncer au contrat ici », accessible en bas de chaque page du site et depuis le détail de la commande (adresse /retractation), sans créer de compte. Un accusé de réception reprenant la déclaration, avec sa date et son heure, est envoyé par email. Le client peut aussi le notifier par toute autre déclaration dénuée d'ambiguïté, par email à l'adresse de contact TAGGO.",
         },
         {
           kind: 'paragraph',

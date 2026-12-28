@@ -10,6 +10,7 @@ Envoi par Resend (confirmation de commande et formulaire de contact). Un envoi e
 | Bienvenue | cron quotidien (compte confirmé, créé depuis moins de 7 jours) |
 | Expédié, livré | `POST /api/orders/notify`, à la main (Bearer CRON_SECRET) |
 | Contact | `/api/contact` |
+| Accusé de réception de rétractation, avis à l'exploitant | `/api/withdrawal` (accusé retenté par le cron) |
 | Confirmation d'inscription, mot de passe | Supabase Auth (SMTP à régler sur Resend) |
 | Demande d'avis, panier abandonné | non branchés : sollicitation commerciale, consentement non recueilli |
 

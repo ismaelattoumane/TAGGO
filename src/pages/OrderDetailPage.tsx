@@ -103,6 +103,11 @@ export function OrderDetailPage() {
             ) : null}
           </>
         )}
+        {order ? (
+          <p>
+            <Link to={`/retractation?commande=${order.id}`} className="link-button">Renoncer au contrat ici</Link>
+          </p>
+        ) : null}
       </section>
     </DashboardLayout>
   )

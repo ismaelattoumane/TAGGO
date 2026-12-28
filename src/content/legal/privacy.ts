@@ -157,6 +157,10 @@ export const legalPrivacyDocument: ContentDocument = {
         },
         {
           kind: 'paragraph',
+          text: "Une déclaration de rétractation en ligne (nom, prénom, adresse e-mail, commande concernée, précisions, date et heure) est conservée pour la traiter et en garder la preuve, avec une empreinte de l'adresse IP contre les abus. Sa durée de conservation reste à définir.",
+        },
+        {
+          kind: 'paragraph',
           text: "TAGGO mesure en revanche, en interne, le nombre de scans de chaque TAGGO afin de vous présenter ces statistiques dans votre tableau de bord. Ce traitement est décrit dans la section « Statistiques de scans » ci-dessous.",
         },
       ],

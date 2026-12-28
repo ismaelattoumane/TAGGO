@@ -8,6 +8,7 @@ import { buildOrderConfirmedJob, buildDashboardUrl } from '../_lib/emailTriggers
 import { loadOrderEmailContext } from '../_lib/orderEmailContext.js'
 import { sendEmail } from '../_lib/emailSend.js'
 import { sendScheduledEmails } from '../_lib/lifecycleEmails.js'
+import { resendMissingAcknowledgements } from '../_lib/withdrawal.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
@@ -92,6 +93,11 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
     emails = (await sendScheduledEmails(supabase, env, appUrl)).sent
   } catch {
     console.warn('[email] scheduled emails failed')
+  }
+  try {
+    emails += await resendMissingAcknowledgements(supabase, env)
+  } catch {
+    console.warn('[email] withdrawal acknowledgements failed')
   }
 
   return json(200, {
