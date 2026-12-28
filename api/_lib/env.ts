@@ -32,6 +32,8 @@ export type ServerEnv = {
    * le préfixer par `VITE_` (ce prefixe est embarqué dans le bundle navigateur).
    */
   emailProviderApiKey: string | undefined
+  /** Expéditeur (`Nom <adresse@domaine vérifié>`). Facultatif, pas un secret. */
+  emailFrom?: string | undefined
   /** Secret partagé avec les Cron Jobs Vercel pour les tâches internes. */
   cronSecret: string | undefined
 }
@@ -45,8 +47,10 @@ export function readServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEn
     supabaseServiceRoleKey: source.SUPABASE_SERVICE_ROLE_KEY,
     supabaseAnonKey: source.SUPABASE_ANON_KEY ?? source.VITE_SUPABASE_ANON_KEY,
     appUrl: source.APP_URL,
-    emailProviderName: source.EMAIL_PROVIDER_NAME,
-    emailProviderApiKey: source.EMAIL_PROVIDER_API_KEY,
+    // L'intégration Vercel de Resend crée `RESEND_API_KEY` : elle suffit.
+    emailProviderName: source.EMAIL_PROVIDER_NAME || (source.RESEND_API_KEY ? 'resend' : undefined),
+    emailProviderApiKey: source.EMAIL_PROVIDER_API_KEY || source.RESEND_API_KEY,
+    emailFrom: source.EMAIL_FROM?.trim() || undefined,
     cronSecret: source.CRON_SECRET,
   }
 }

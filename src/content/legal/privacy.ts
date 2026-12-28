@@ -153,6 +153,10 @@ export const legalPrivacyDocument: ContentDocument = {
         },
         {
           kind: 'paragraph',
+          text: "Les messages du formulaire de contact (nom, adresse e-mail, sujet, référence de commande, message) et les e-mails de commande sont acheminés par Resend. Le formulaire ne les enregistre pas dans la base TAGGO ; une empreinte de l'adresse IP est conservée 24 heures au plus contre les abus. La durée de conservation des messages reçus et les transferts hors de l'Union européenne restent à valider.",
+        },
+        {
+          kind: 'paragraph',
           text: "TAGGO mesure en revanche, en interne, le nombre de scans de chaque TAGGO afin de vous présenter ces statistiques dans votre tableau de bord. Ce traitement est décrit dans la section « Statistiques de scans » ci-dessous.",
         },
       ],

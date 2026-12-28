@@ -71,7 +71,7 @@ export const CONTACT_SECTIONS: ContentSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: "Le formulaire ci-dessus se prépare dans votre messagerie : aucune donnée n'est envoyée à un serveur TAGGO, aucun message n'est stocké par TAGGO. Vous décidez vous-même de l'envoyer.",
+        text: "Le message envoyé par ce formulaire est transmis par e-mail à l'équipe TAGGO, via le prestataire Resend. TAGGO ne l'enregistre pas dans sa base. Une empreinte de votre adresse IP est conservée 24 heures au plus pour limiter les abus.",
       },
       {
         kind: 'note',

@@ -12,7 +12,8 @@
 | STRIPE_RENEWAL_PRICE_ID | serveur | non | prix annuel |
 | APP_URL | serveur | non | liens, retours, sitemap |
 | CRON_SECRET | serveur | **oui** | tâche planifiée |
-| EMAIL_PROVIDER_NAME | serveur | non | aucun fournisseur réel implémenté |
-| EMAIL_PROVIDER_API_KEY | serveur | **oui** | futur Resend |
+| EMAIL_PROVIDER_NAME | serveur | non | `resend` |
+| EMAIL_PROVIDER_API_KEY | serveur | **oui** | clé Resend (`RESEND_API_KEY` acceptée) |
+| EMAIL_FROM | serveur | non | expéditeur, facultatif |
 
 Les valeurs Production et Preview doivent pointer vers des projets distincts.

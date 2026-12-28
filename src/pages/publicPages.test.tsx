@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '../context/AuthContext'
@@ -303,7 +303,7 @@ describe('Page contact', () => {
     await screen.findByRole('heading', { level: 1 })
 
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'pas-un-email' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Préparer le message' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
 
     const alerts = screen.getAllByRole('alert')
     expect(alerts.length).toBeGreaterThan(0)
@@ -311,21 +311,20 @@ describe('Page contact', () => {
     expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('prépare un mailto encodé sans envoyer de données à un serveur', async () => {
+  it('envoie le message à l’API et confirme seulement si elle accepte', async () => {
+    const send = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 }))
+    vi.stubGlobal('fetch', send)
     renderPage('/contact', <ContactPage />)
     await screen.findByRole('heading', { level: 1 })
 
     fireEvent.change(screen.getByLabelText('Prénom'), { target: { value: 'Alex' } })
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'alex@example.com' } })
-    fireEvent.change(screen.getByLabelText('Message'), {
-      target: { value: 'Bonjour & merci <TAGGO>' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Préparer le message' }))
+    fireEvent.change(screen.getByLabelText('Sujet'), { target: { value: 'Taille' } })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Bonjour' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
 
-    const link = await screen.findByRole('link', { name: /Ouvre ta messagerie/ })
-    const href = link.getAttribute('href') ?? ''
-    expect(href.startsWith(`mailto:${BUSINESS.supportEmail}?`)).toBe(true)
-    expect(href).not.toContain('<TAGGO>')
-    expect(href).toContain('%26')
+    expect(await screen.findByText(/Ton message a été envoyé/)).toBeInTheDocument()
+    expect(send).toHaveBeenCalledWith('/api/contact', expect.objectContaining({ method: 'POST' }))
+    vi.unstubAllGlobals()
   })
 })
