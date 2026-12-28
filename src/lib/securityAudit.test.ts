@@ -204,6 +204,8 @@ describe('audit de sécurité — surface serveur', () => {
       'api/sitemap.ts',
       'api/stripe.ts',
       'api/subscriptions.ts',
+      // Rétractation sans compte : accusé de réception, limité en SQL.
+      'api/withdrawal.ts',
     ])
   })
 

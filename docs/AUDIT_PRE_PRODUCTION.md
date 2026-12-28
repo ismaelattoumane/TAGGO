@@ -21,7 +21,7 @@ Détails de sécurité : AUDIT_SECURITE.md ; légal : AUDIT_RGPD_LEGAL.md.
 | F3 | P0 | api/_lib/env.ts, stripeGateway.ts | Les clés `sk_live_` sont refusées par le code | ouverture explicite, production seule, à coder en dernier | Ouvert (garde volontaire) | décider du moment |
 | F4 | P0 | src/features/shop/catalog.ts, product_variants | Prix officiels non définis | aucun prix inventé | Ouvert | fixer les prix |
 | L1 | P0 | src/config/business.ts | Informations légales manquantes | placeholders conservés | Ouvert | compléter |
-| L2 | P0 | boutique / compte | Pas de fonction de rétractation en ligne (obligatoire depuis le 19/06/2026) | à développer | Ouvert | valider le périmètre avec un juriste |
+| L2 | P0 | boutique / compte | Pas de fonction de rétractation en ligne (obligatoire depuis le 19/06/2026) | `/retractation`, migration 20261229000000 | Développé ; non validé juridiquement | valider le périmètre avec un juriste, traiter les remboursements |
 | L3 | P0 | content/legal | Textes non validés ; consentement à l'exécution immédiate du service non recueilli | durée et renouvellement décrits | Partiel | relecture juridique |
 | E1 | P1 | ContactPage.tsx | Contact en `mailto:` seulement | API Resend avec anti-spam et limite de débit persistante | Corrigé (28/12/2026) | migration 20261228000000 |
 | P1a | P1 | webhook.ts | Remboursements et litiges ignorés : le TAGGO reste actif | gérer `charge.refunded`, `charge.dispute.created` | Ouvert | définir la règle métier |
