@@ -14,8 +14,7 @@ export const EMAIL_TYPES = [
   'CART_ABANDONED',
   'WELCOME',
   'PASSWORD_RESET',
-  // ETAPE 12 — Abonnements TAGGO. Ces trois evenements sont prevus ; AUCUN
-  // declencheur automatique n'est cable (le projet n'a pas de planificateur).
+  // ETAPE 12 — Abonnements TAGGO : voir `api/_lib/lifecycleEmails.ts`.
   'SUBSCRIPTION_EXPIRING',
   'SUBSCRIPTION_EXPIRED',
   'SUBSCRIPTION_RENEWED',

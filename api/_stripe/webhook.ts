@@ -1,16 +1,16 @@
 import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env.js'
-import { getHeader, json, readRawBody } from '../_lib/http.js'
+import { getHeader, json, readRawBody, resolveAppUrl } from '../_lib/http.js'
 import { failure } from '../_lib/errors.js'
 import { createServerSupabase } from '../_lib/supabaseAdmin.js'
 import { createStripeGateway } from '../_lib/stripeGateway.js'
 import { applyPaidRenewal } from '../_lib/subscriptionServer.js'
 import { beginStripeEvent, finishStripeEvent, findOrderForPayment, markOrderPaid, reserveTaggos } from '../_lib/orderServer.js'
 import { processStripeEvent, stripeWebhookHttpStatus } from '../_lib/webhook.js'
-import { dispatchTransactionalEmail } from '../_lib/emailDispatch.js'
-import { beginEmailEvent, finishEmailEvent } from '../_lib/emailServer.js'
-import { createEmailProvider } from '../_lib/emailProvider.js'
 import { buildOrderConfirmedJob, buildDashboardUrl } from '../_lib/emailTriggers.js'
 import { loadOrderEmailContext } from '../_lib/orderEmailContext.js'
+import { sendEmail } from '../_lib/emailSend.js'
+import { sendSubscriptionEmail } from '../_lib/lifecycleEmails.js'
+import { RENEWAL_SESSION_KIND } from '../_lib/types.js'
 import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
 /**
@@ -80,30 +80,34 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
   //   insertion atomique, donc un webhook rejoué n'envoie pas un second email ;
   // - non bloquant pour le paiement : un échec d'email ne change jamais la
   //   réponse envoyée à Stripe.
-  if (outcome.status === 'processed' && outcome.paid && outcome.orderId && env.appUrl) {
+  // Sans `APP_URL`, l'adresse du déploiement qui reçoit le webhook est utilisée :
+  // un e-mail n'est jamais abandonné en silence.
+  const appUrl = resolveAppUrl(req, env.appUrl)
+
+  if (outcome.status === 'processed' && outcome.paid && outcome.orderId) {
     try {
-      const context = await loadOrderEmailContext(
-        supabase,
-        outcome.orderId,
-        buildDashboardUrl(env.appUrl),
-      )
+      const context = await loadOrderEmailContext(supabase, outcome.orderId, buildDashboardUrl(appUrl))
 
       // Pas de contexte exploitable (email absent, montant inconnu…) : aucun
       // email n'est inventé, rien n'est envoyé.
-      if (context) {
-        await dispatchTransactionalEmail(
-          {
-            beginEmail: (key, type, orderId, recipient) =>
-              beginEmailEvent(supabase, { dedupeKey: key, emailType: type, orderId, recipient }),
-            finishEmail: (key, status, detail) =>
-              finishEmailEvent(supabase, { dedupeKey: key, status, detail }),
-            provider: createEmailProvider(env),
-          },
-          buildOrderConfirmedJob(context),
-        )
-      }
+      if (context) await sendEmail(supabase, env, buildOrderConfirmedJob(context))
+      else console.warn('[email] ORDER_CONFIRMED not sent: missing_order_context')
     } catch {
       // Le paiement est acquis : l'email ne doit jamais faire échouer le webhook.
+      console.warn('[email] ORDER_CONFIRMED not sent: context_error')
+    }
+  }
+
+  const session = event.data.object as { id?: string; metadata?: Record<string, string> | null }
+  if (outcome.status === 'processed' && session.metadata?.kind === RENEWAL_SESSION_KIND && session.id) {
+    try {
+      await sendSubscriptionEmail(supabase, env, appUrl, 'SUBSCRIPTION_RENEWED', {
+        qrId: session.metadata.qr_id ?? '',
+        endsAt: null,
+        reference: session.id,
+      })
+    } catch {
+      console.warn('[email] SUBSCRIPTION_RENEWED not sent: context_error')
     }
   }
 

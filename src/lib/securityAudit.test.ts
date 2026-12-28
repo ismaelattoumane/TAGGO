@@ -198,6 +198,8 @@ describe('audit de sécurité — surface serveur', () => {
       // Formulaire de contact : seul envoi déclenchable sans compte.
       'api/contact.ts',
       'api/cron/reconcile-paid-orders.ts',
+      // Expédition et livraison : protégé par CRON_SECRET.
+      'api/orders/notify.ts',
       'api/orders/status.ts',
       'api/sitemap.ts',
       'api/stripe.ts',
@@ -698,21 +700,16 @@ describe('audit de sécurité — abonnements TAGGO', () => {
     }
   })
 
-  it('n’envoie aucun email d’abonnement sans déclencheur fiable', () => {
-    // Le vocabulaire existe, mais aucun email n'est envoyé : le projet n'a pas
-    // de planificateur, et un envoi sans déclencheur produirait des messages
-    // fantômes.
-    const subscriptionEmailTypes = [
-      'SUBSCRIPTION_EXPIRING',
-      'SUBSCRIPTION_EXPIRED',
-      'SUBSCRIPTION_RENEWED',
-    ]
-
-    for (const type of subscriptionEmailTypes) {
+  it('n’envoie les emails d’abonnement que sur un événement serveur vérifiable', () => {
+    for (const type of ['SUBSCRIPTION_EXPIRING', 'SUBSCRIPTION_EXPIRED', 'SUBSCRIPTION_RENEWED']) {
       expect(EMAIL_TYPES).toContain(type)
     }
 
+    // Renouvellement : seulement après un événement Stripe signé et appliqué.
     const webhook = read(resolve(root, 'api/_stripe/webhook.ts'))
-    expect(webhook).not.toMatch(/SUBSCRIPTION_/)
+    expect(webhook).toMatch(/outcome\.status === 'processed' && session\.metadata\?\.kind === RENEWAL_SESSION_KIND/)
+    // Échéances : seulement depuis la tâche planifiée protégée par CRON_SECRET.
+    const cron = read(resolve(root, 'api/cron/reconcile-paid-orders.ts'))
+    expect(cron.indexOf('sendScheduledEmails(')).toBeGreaterThan(cron.indexOf('unauthorized'))
   })
 })
