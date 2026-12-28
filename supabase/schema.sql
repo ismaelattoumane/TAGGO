@@ -1472,6 +1472,55 @@ $$;
 
 
 --
+-- Name: withdrawal_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.withdrawal_requests (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    full_name text NOT NULL,
+    email text NOT NULL,
+    order_reference text NOT NULL,
+    details text DEFAULT ''::text NOT NULL,
+    origin_hash text NOT NULL,
+    ack_sent_at timestamp with time zone,
+    CONSTRAINT withdrawal_requests_details_check CHECK ((char_length(details) <= 500)),
+    CONSTRAINT withdrawal_requests_email_check CHECK (((char_length(email) >= 3) AND (char_length(email) <= 160))),
+    CONSTRAINT withdrawal_requests_full_name_check CHECK (((char_length(full_name) >= 1) AND (char_length(full_name) <= 120))),
+    CONSTRAINT withdrawal_requests_order_reference_check CHECK (((char_length(order_reference) >= 1) AND (char_length(order_reference) <= 80))),
+    CONSTRAINT withdrawal_requests_origin_hash_check CHECK ((char_length(origin_hash) = 64))
+);
+
+
+--
+-- Name: record_withdrawal(text, text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.record_withdrawal(p_full_name text, p_email text, p_order_reference text, p_details text, p_origin_hash text) RETURNS public.withdrawal_requests
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  created public.withdrawal_requests;
+  since timestamptz := now() - interval '24 hours';
+begin
+  perform pg_advisory_xact_lock(hashtext('record_withdrawal'));
+
+  if (select count(*) from public.withdrawal_requests where origin_hash = p_origin_hash and created_at > since) >= 10
+     or (select count(*) from public.withdrawal_requests where lower(email) = lower(p_email) and created_at > since) >= 5
+     or (select count(*) from public.withdrawal_requests where created_at > since) >= 200 then
+    return null;
+  end if;
+
+  insert into public.withdrawal_requests (full_name, email, order_reference, details, origin_hash)
+  values (p_full_name, p_email, p_order_reference, coalesce(p_details, ''), p_origin_hash)
+  returning * into created;
+  return created;
+end;
+$$;
+
+
+--
 -- Name: register_contact_attempt(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2422,6 +2471,14 @@ ALTER TABLE ONLY public.taggo_scans
 
 
 --
+-- Name: withdrawal_requests withdrawal_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.withdrawal_requests
+    ADD CONSTRAINT withdrawal_requests_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: contact_attempts_key_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2594,6 +2651,13 @@ CREATE INDEX idx_taggo_scans_qr_code_id ON public.taggo_scans USING btree (qr_co
 --
 
 CREATE INDEX idx_taggo_scans_qr_code_id_scanned_at ON public.taggo_scans USING btree (qr_code_id, scanned_at DESC);
+
+
+--
+-- Name: withdrawal_requests_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX withdrawal_requests_created_idx ON public.withdrawal_requests USING btree (created_at);
 
 
 --
@@ -2983,6 +3047,12 @@ ALTER TABLE public.taggo_scan_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.taggo_scans ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: withdrawal_requests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.withdrawal_requests ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -
 --
 
@@ -3269,6 +3339,21 @@ GRANT ALL ON FUNCTION public.reactivate_taggo_subscription(p_qr_id uuid, p_owner
 
 REVOKE ALL ON FUNCTION public.record_taggo_scan(p_public_id text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.record_taggo_scan(p_public_id text) TO service_role;
+
+
+--
+-- Name: TABLE withdrawal_requests; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.withdrawal_requests TO service_role;
+
+
+--
+-- Name: FUNCTION record_withdrawal(p_full_name text, p_email text, p_order_reference text, p_details text, p_origin_hash text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.record_withdrawal(p_full_name text, p_email text, p_order_reference text, p_details text, p_origin_hash text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.record_withdrawal(p_full_name text, p_email text, p_order_reference text, p_details text, p_origin_hash text) TO service_role;
 
 
 --
