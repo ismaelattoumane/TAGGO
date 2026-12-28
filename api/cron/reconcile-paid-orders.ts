@@ -1,14 +1,13 @@
 import { adapt } from '../_lib/vercelAdapter.js'
 import { timingSafeEqual } from 'node:crypto'
 import { readServerEnv, isServerDatabaseConfigured } from '../_lib/env.js'
-import { getHeader, json } from '../_lib/http.js'
+import { getHeader, json, resolveAppUrl } from '../_lib/http.js'
 import { createServerSupabase } from '../_lib/supabaseAdmin.js'
 import { reserveTaggos } from '../_lib/orderServer.js'
-import { dispatchTransactionalEmail } from '../_lib/emailDispatch.js'
-import { beginEmailEvent, finishEmailEvent } from '../_lib/emailServer.js'
-import { createEmailProvider } from '../_lib/emailProvider.js'
 import { buildOrderConfirmedJob, buildDashboardUrl } from '../_lib/emailTriggers.js'
 import { loadOrderEmailContext } from '../_lib/orderEmailContext.js'
+import { sendEmail } from '../_lib/emailSend.js'
+import { sendScheduledEmails } from '../_lib/lifecycleEmails.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ApiRequest, ApiResponse } from '../_lib/types.js'
 
@@ -64,6 +63,7 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
     return json(500, { ok: false, error: 'reconciliation_query_failed' })
   }
 
+  const appUrl = resolveAppUrl(req, env.appUrl)
   let recovered = 0
   let failed = 0
 
@@ -73,28 +73,11 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
 
       // La confirmation peut avoir été différée avec l'attribution. La clé
       // d'idempotence empêche tout second email si le webhook l'a déjà envoyé.
-      if (env.appUrl) {
-        try {
-          const context = await loadOrderEmailContext(
-            supabase,
-            order.order_id,
-            buildDashboardUrl(env.appUrl),
-          )
-          if (context) {
-            await dispatchTransactionalEmail(
-              {
-                beginEmail: (key, type, orderId, recipient) =>
-                  beginEmailEvent(supabase, { dedupeKey: key, emailType: type, orderId, recipient }),
-                finishEmail: (key, status, detail) =>
-                  finishEmailEvent(supabase, { dedupeKey: key, status, detail }),
-                provider: createEmailProvider(env),
-              },
-              buildOrderConfirmedJob(context),
-            )
-          }
-        } catch {
-          // L'email ne doit jamais annuler une réparation d'affectation réussie.
-        }
+      try {
+        const context = await loadOrderEmailContext(supabase, order.order_id, buildDashboardUrl(appUrl))
+        if (context) await sendEmail(supabase, env, buildOrderConfirmedJob(context))
+      } catch {
+        // L'email ne doit jamais annuler une réparation d'affectation réussie.
       }
       recovered += 1
     } catch {
@@ -103,8 +86,17 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
     }
   }
 
+  // Rappels d'abonnement et bienvenue : un échec n'annule pas la réconciliation.
+  let emails = 0
+  try {
+    emails = (await sendScheduledEmails(supabase, env, appUrl)).sent
+  } catch {
+    console.warn('[email] scheduled emails failed')
+  }
+
   return json(200, {
     ok: true,
+    emails,
     scanned: result.data.length,
     recovered,
     failed,
