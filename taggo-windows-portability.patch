@@ -1,0 +1,192 @@
+From fcbb92bc3414c06a5ccb0bc8790231ea8eae542a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 12:03:03 +0000
+Subject: [PATCH 1/2] fix(windows): supprimer les collisions de casse
+ CookieConsent / LandingStructuredData
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- cookieConsent.ts -> cookieConsentState.ts
+- landingStructuredData.ts(.test.ts) -> landingJsonLd.ts(.test.ts)
+- imports mis à jour
+- test garde-fou fileCasing.test.ts (détecte ces collisions sur Linux aussi)
+---
+ src/features/cookies/CookieConsent.tsx        |  2 +-
+ src/features/cookies/cookieConsent.test.tsx   |  2 +-
+ ...cookieConsent.ts => cookieConsentState.ts} |  0
+ src/features/landing/LandingPage.test.tsx     |  2 +-
+ .../landing/LandingStructuredData.tsx         |  2 +-
+ ...uredData.test.ts => landingJsonLd.test.ts} |  2 +-
+ ...dingStructuredData.ts => landingJsonLd.ts} |  0
+ src/lib/fileCasing.test.ts                    | 40 +++++++++++++++++++
+ 8 files changed, 45 insertions(+), 5 deletions(-)
+ rename src/features/cookies/{cookieConsent.ts => cookieConsentState.ts} (100%)
+ rename src/features/landing/{landingStructuredData.test.ts => landingJsonLd.test.ts} (94%)
+ rename src/features/landing/{landingStructuredData.ts => landingJsonLd.ts} (100%)
+ create mode 100644 src/lib/fileCasing.test.ts
+
+diff --git a/src/features/cookies/CookieConsent.tsx b/src/features/cookies/CookieConsent.tsx
+index e0e0b93..cba5cc5 100644
+--- a/src/features/cookies/CookieConsent.tsx
++++ b/src/features/cookies/CookieConsent.tsx
+@@ -8,7 +8,7 @@ import {
+   rejectAllCookieConsent,
+   writeCookieConsent,
+   type CookieConsentState,
+-} from './cookieConsent'
++} from './cookieConsentState'
+ import './CookieConsent.css'
+ 
+ function getLocalStorage(): Storage | null {
+diff --git a/src/features/cookies/cookieConsent.test.tsx b/src/features/cookies/cookieConsent.test.tsx
+index bbb2642..eb64c7e 100644
+--- a/src/features/cookies/cookieConsent.test.tsx
++++ b/src/features/cookies/cookieConsent.test.tsx
+@@ -9,7 +9,7 @@ import {
+   readCookieConsent,
+   rejectAllCookieConsent,
+   writeCookieConsent,
+-} from './cookieConsent'
++} from './cookieConsentState'
+ 
+ /**
+  * Étape 10 — Consentement cookies.
+diff --git a/src/features/cookies/cookieConsent.ts b/src/features/cookies/cookieConsentState.ts
+similarity index 100%
+rename from src/features/cookies/cookieConsent.ts
+rename to src/features/cookies/cookieConsentState.ts
+diff --git a/src/features/landing/LandingPage.test.tsx b/src/features/landing/LandingPage.test.tsx
+index d398843..82258e9 100644
+--- a/src/features/landing/LandingPage.test.tsx
++++ b/src/features/landing/LandingPage.test.tsx
+@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
+ import { MemoryRouter } from 'react-router-dom'
+ import { LandingPage } from './LandingPage'
+ import { FAQ_ITEMS } from './landingFaqItems'
+-import { buildLandingJsonLd, serializeJsonLd } from './landingStructuredData'
++import { buildLandingJsonLd, serializeJsonLd } from './landingJsonLd'
+ 
+ /**
+  * Landing TAGGO — rendu, contenu essentiel et données structurées.
+diff --git a/src/features/landing/LandingStructuredData.tsx b/src/features/landing/LandingStructuredData.tsx
+index a8c02cf..b8035fd 100644
+--- a/src/features/landing/LandingStructuredData.tsx
++++ b/src/features/landing/LandingStructuredData.tsx
+@@ -1,7 +1,7 @@
+ import { useMemo } from 'react'
+ import { BUSINESS } from '../../config/business'
+ import { FAQ_ITEMS } from './landingFaqItems'
+-import { buildLandingJsonLd, serializeJsonLd } from './landingStructuredData'
++import { buildLandingJsonLd, serializeJsonLd } from './landingJsonLd'
+ 
+ type LandingStructuredDataProps = { title: string; description: string }
+ 
+diff --git a/src/features/landing/landingStructuredData.test.ts b/src/features/landing/landingJsonLd.test.ts
+similarity index 94%
+rename from src/features/landing/landingStructuredData.test.ts
+rename to src/features/landing/landingJsonLd.test.ts
+index 3446eab..b3dd65a 100644
+--- a/src/features/landing/landingStructuredData.test.ts
++++ b/src/features/landing/landingJsonLd.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from 'vitest'
+ import { FAQ_ITEMS } from './landingFaqItems'
+-import { buildLandingJsonLd, serializeJsonLd } from './landingStructuredData'
++import { buildLandingJsonLd, serializeJsonLd } from './landingJsonLd'
+ 
+ const options = {
+   origin: 'https://taggo.space/',
+diff --git a/src/features/landing/landingStructuredData.ts b/src/features/landing/landingJsonLd.ts
+similarity index 100%
+rename from src/features/landing/landingStructuredData.ts
+rename to src/features/landing/landingJsonLd.ts
+diff --git a/src/lib/fileCasing.test.ts b/src/lib/fileCasing.test.ts
+new file mode 100644
+index 0000000..704d544
+--- /dev/null
++++ b/src/lib/fileCasing.test.ts
+@@ -0,0 +1,40 @@
++import { readdirSync, statSync } from 'node:fs'
++import { join, relative, resolve } from 'node:path'
++import { describe, expect, it } from 'vitest'
++
++/**
++ * Garde-fou de portabilité (Windows / macOS : systèmes de fichiers insensibles
++ * à la casse). Deux modules qui ne diffèrent que par la casse (`CookieConsent.tsx`
++ * et `cookieConsent.ts`) se résolvent l'un à la place de l'autre hors Linux :
++ * `import './CookieConsent'` trouve alors `cookieConsent.ts` (extension `.ts`
++ * essayée avant `.tsx`) et le composant est `undefined`. Linux (la CI) ne le voit pas.
++ */
++const root = resolve(__dirname, '..', '..')
++const MODULE_EXTENSION = /\.(?:ts|tsx|js|jsx|mts|mjs)$/
++const IGNORED = new Set(['node_modules', 'dist', '.git', '.kilo'])
++
++function listModules(directory: string): string[] {
++  const files: string[] = []
++  for (const entry of readdirSync(directory)) {
++    if (IGNORED.has(entry)) continue
++    const fullPath = join(directory, entry)
++    if (statSync(fullPath).isDirectory()) files.push(...listModules(fullPath))
++    else if (MODULE_EXTENSION.test(entry)) files.push(fullPath)
++  }
++  return files
++}
++
++describe('portabilité des noms de fichiers', () => {
++  it('ne contient aucun module dont le nom ne diffère que par la casse ou l’extension', () => {
++    const byStem = new Map<string, string[]>()
++    for (const dir of ['src', 'api', 'tests']) {
++      for (const file of listModules(resolve(root, dir))) {
++        const path = relative(root, file).split('\\').join('/')
++        const stem = path.replace(MODULE_EXTENSION, '').toLowerCase()
++        byStem.set(stem, [...(byStem.get(stem) ?? []), path])
++      }
++    }
++    const collisions = [...byStem.values()].filter((paths) => paths.length > 1)
++    expect(collisions, collisions.map((paths) => paths.join('  <->  ')).join('\n')).toEqual([])
++  })
++})
+-- 
+2.43.0
+
+
+From a183515a86636cc73bc2b1783675fac0d0c98109 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 12:03:10 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?test(windows):=20securityAudit=20portable?=
+ =?UTF-8?q?=20(s=C3=A9parateurs=20de=20chemin,=20tri=20explicite)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/lib/securityAudit.test.ts | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/lib/securityAudit.test.ts b/src/lib/securityAudit.test.ts
+index f30278d..cc18420 100644
+--- a/src/lib/securityAudit.test.ts
++++ b/src/lib/securityAudit.test.ts
+@@ -178,7 +178,8 @@ describe('audit de sécurité — surface serveur', () => {
+     const endpoints = listFiles(resolve(root, 'api'), ['.ts'])
+       .filter((file) => !file.endsWith('.test.ts'))
+       .filter((file) => !file.includes(`${join('_lib', '')}`))
+-      .map((file) => relative(root, file))
++      .map((file) => relative(root, file).split('\\').join('/'))
++      .sort()
+ 
+     // Les dossiers `_analytics`, `_stripe` et `_subscriptions` sont préfixés par
+     // `_` : Vercel ne les déploie pas comme fonctions. Ils ne sont atteignables
+@@ -600,7 +601,7 @@ describe('audit de sécurité — abonnements TAGGO', () => {
+   it('n’écrit jamais une date, un statut ou un identifiant Stripe depuis le navigateur', () => {
+     for (const file of subscriptionFiles) {
+       const source = read(file)
+-      const clientSide = file.includes(`${join('src', '')}`) || file.includes('api/_subscriptions')
++      const clientSide = file.includes(`${join('src', '')}`) || file.split('\\').join('/').includes('api/_subscriptions')
+ 
+       if (!clientSide) continue
+ 
+-- 
+2.43.0
+

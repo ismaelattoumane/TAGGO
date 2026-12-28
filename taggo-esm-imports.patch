@@ -1,0 +1,1165 @@
+From 7b0eff97086b52dd77ccf09c4b8e47cbee7d99bf Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 13:33:33 +0000
+Subject: [PATCH] fix(vercel): extensions .js explicites dans le code serveur
+ (ERR_MODULE_NOT_FOUND en ESM)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Vercel compile chaque fichier api/ en ESM (package.json type=module) ; Node refuse
+les imports sans extension : /api/stripe/config -> Cannot find module '/var/task/api/_lib/http'.
+
+- scripts/add-esm-extensions.mjs : ajoute .js aux imports relatifs du code serveur
+  (api/** hors tests + modules de src/ importés transitivement) ; 52 fichiers.
+- scripts/check-api-esm.mjs + npm run check:api-esm : compile api/ avec tsc et importe
+  chaque point d'entrée avec Node (simule le runtime) ; ajouté à la CI.
+---
+ .github/workflows/deploy.yml           |  3 ++
+ api/_analytics/scan.ts                 | 10 ++--
+ api/_analytics/taggo.ts                | 10 ++--
+ api/_lib/catalogServer.ts              |  2 +-
+ api/_lib/catalogTypes.ts               |  2 +-
+ api/_lib/checkout.ts                   | 10 ++--
+ api/_lib/emailDispatch.ts              |  6 +--
+ api/_lib/emailProvider.ts              |  8 +--
+ api/_lib/emailServer.ts                |  4 +-
+ api/_lib/emailTriggers.ts              |  8 +--
+ api/_lib/errors.ts                     |  4 +-
+ api/_lib/http.ts                       |  4 +-
+ api/_lib/limits.ts                     |  2 +-
+ api/_lib/orderEmailContext.ts          |  6 +--
+ api/_lib/orderServer.ts                |  8 +--
+ api/_lib/pricing.ts                    |  4 +-
+ api/_lib/sitemap.ts                    |  4 +-
+ api/_lib/stripeGateway.ts              |  6 +--
+ api/_lib/subscriptionServer.ts         |  2 +-
+ api/_lib/supabaseAdmin.ts              |  2 +-
+ api/_lib/vercelAdapter.ts              |  4 +-
+ api/_lib/webhook.ts                    |  4 +-
+ api/_stripe/config.ts                  | 12 ++---
+ api/_stripe/create-checkout-session.ts | 18 +++----
+ api/_stripe/webhook.ts                 | 26 +++++-----
+ api/_subscriptions/auto-renew.ts       | 10 ++--
+ api/_subscriptions/renew.ts            | 10 ++--
+ api/_subscriptions/taggo.ts            | 10 ++--
+ api/analytics.ts                       | 10 ++--
+ api/cron/reconcile-paid-orders.ts      | 22 ++++----
+ api/orders/status.ts                   | 18 +++----
+ api/sitemap.ts                         |  8 +--
+ api/stripe.ts                          | 12 ++---
+ api/subscriptions.ts                   | 12 ++---
+ package.json                           |  1 +
+ scripts/add-esm-extensions.mjs         | 69 ++++++++++++++++++++++++++
+ scripts/check-api-esm.mjs              | 53 ++++++++++++++++++++
+ src/content/legal/cookies.ts           |  4 +-
+ src/content/legal/index.ts             | 24 ++++-----
+ src/content/legal/notice.ts            |  4 +-
+ src/content/legal/privacy.ts           |  4 +-
+ src/content/legal/shipping.ts          |  4 +-
+ src/content/legal/terms.ts             |  4 +-
+ src/emails/components/layout.ts        |  4 +-
+ src/emails/index.ts                    | 20 ++++----
+ src/emails/provider.ts                 |  2 +-
+ src/emails/templates/cartAbandoned.ts  | 10 ++--
+ src/emails/templates/delivery.ts       |  8 +--
+ src/emails/templates/lineItems.ts      |  4 +-
+ src/emails/templates/orderConfirmed.ts | 10 ++--
+ src/emails/templates/passwordReset.ts  |  8 +--
+ src/emails/templates/review.ts         |  8 +--
+ src/emails/templates/shipping.ts       |  8 +--
+ src/emails/templates/subscription.ts   |  8 +--
+ src/emails/templates/welcome.ts        | 10 ++--
+ src/features/shop/catalog.ts           |  4 +-
+ 56 files changed, 339 insertions(+), 213 deletions(-)
+ create mode 100644 scripts/add-esm-extensions.mjs
+ create mode 100644 scripts/check-api-esm.mjs
+
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index c847504..5a410ba 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -47,6 +47,9 @@ jobs:
+       - name: Build
+         run: npm run build
+ 
++      - name: API ESM (simulation du runtime Vercel)
++        run: npm run check:api-esm
++
+       - name: Upload artifact
+         # Le build n'est publié que depuis main ; ailleurs il sert seulement de vérification.
+         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+diff --git a/api/_analytics/scan.ts b/api/_analytics/scan.ts
+index b6dc29b..d4c9c52 100644
+--- a/api/_analytics/scan.ts
++++ b/api/_analytics/scan.ts
+@@ -1,8 +1,8 @@
+-import { recordTaggoScan, type RecordScanOutcome } from '../_lib/analyticsServer'
+-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
+-import { json } from '../_lib/http'
+-import { createServerSupabase } from '../_lib/supabaseAdmin'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++import { recordTaggoScan, type RecordScanOutcome } from '../_lib/analyticsServer.js'
++import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
++import { json } from '../_lib/http.js'
++import { createServerSupabase } from '../_lib/supabaseAdmin.js'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+  * ÉTAPE 11 — POST /api/analytics/scan?public_id=TGG-XXXXXXX
+diff --git a/api/_analytics/taggo.ts b/api/_analytics/taggo.ts
+index 35ae0e4..6f7a1a3 100644
+--- a/api/_analytics/taggo.ts
++++ b/api/_analytics/taggo.ts
+@@ -5,11 +5,11 @@ import {
+   SCAN_PERIOD_DAYS,
+   type ScanPeriodDays,
+   type ScanStatsFailure,
+-} from '../_lib/analyticsServer'
+-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
+-import { json } from '../_lib/http'
+-import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++} from '../_lib/analyticsServer.js'
++import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
++import { json } from '../_lib/http.js'
++import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+  * ÉTAPE 11 — GET /api/analytics/taggo?qr_id=…&days=7|30|90
+diff --git a/api/_lib/catalogServer.ts b/api/_lib/catalogServer.ts
+index 62733a4..6d06ca7 100644
+--- a/api/_lib/catalogServer.ts
++++ b/api/_lib/catalogServer.ts
+@@ -1,5 +1,5 @@
+ import type { SupabaseClient } from '@supabase/supabase-js'
+-import { isUuid, type CatalogLookup, type ServerCatalogEntry } from './catalogTypes'
++import { isUuid, type CatalogLookup, type ServerCatalogEntry } from './catalogTypes.js'
+ 
+ /**
+  * ÉTAPE 9 — Lecture serveur du catalogue Supabase.
+diff --git a/api/_lib/catalogTypes.ts b/api/_lib/catalogTypes.ts
+index cfde032..61ec794 100644
+--- a/api/_lib/catalogTypes.ts
++++ b/api/_lib/catalogTypes.ts
+@@ -1,4 +1,4 @@
+-import { PAYMENT_CURRENCY } from '../../src/features/payments/paymentTypes'
++import { PAYMENT_CURRENCY } from '../../src/features/payments/paymentTypes.js'
+ 
+ /**
+  * ÉTAPE 9 — Types du catalogue serveur (source de vérité des prix).
+diff --git a/api/_lib/checkout.ts b/api/_lib/checkout.ts
+index ff23594..25690dd 100644
+--- a/api/_lib/checkout.ts
++++ b/api/_lib/checkout.ts
+@@ -2,11 +2,11 @@ import {
+   MAX_PAYMENT_LINE_QUANTITY,
+   type CheckoutRequestItem,
+   type PaymentErrorCode,
+-} from '../../src/features/payments/paymentTypes'
+-import { failure } from './errors'
+-import { parseCheckoutItems, priceCart } from './pricing'
+-import type { CatalogLookup, PricedCart } from './catalogTypes'
+-import type { ApiResponse, StripeGateway } from './types'
++} from '../../src/features/payments/paymentTypes.js'
++import { failure } from './errors.js'
++import { parseCheckoutItems, priceCart } from './pricing.js'
++import type { CatalogLookup, PricedCart } from './catalogTypes.js'
++import type { ApiResponse, StripeGateway } from './types.js'
+ 
+ /**
+  * ÉTAPE 9 — Création d'une Checkout Session Stripe.
+diff --git a/api/_lib/emailDispatch.ts b/api/_lib/emailDispatch.ts
+index 1df4ed8..957654e 100644
+--- a/api/_lib/emailDispatch.ts
++++ b/api/_lib/emailDispatch.ts
+@@ -1,6 +1,6 @@
+-import { isValidEmail } from '../../src/lib/validators'
+-import { buildEmailDedupeKey } from '../../src/emails'
+-import type { EmailProvider, EmailType, RenderedEmail } from '../../src/emails/emailTypes'
++import { isValidEmail } from '../../src/lib/validators.js'
++import { buildEmailDedupeKey } from '../../src/emails/index.js'
++import type { EmailProvider, EmailType, RenderedEmail } from '../../src/emails/emailTypes.js'
+ 
+ /**
+  * ÉTAPE 10 — Envoi transactionnel idempotent (serveur uniquement).
+diff --git a/api/_lib/emailProvider.ts b/api/_lib/emailProvider.ts
+index 654a9a6..e8a46ff 100644
+--- a/api/_lib/emailProvider.ts
++++ b/api/_lib/emailProvider.ts
+@@ -1,7 +1,7 @@
+-import { readServerEnv } from './env'
+-import { DisabledEmailProvider } from '../../src/emails/provider'
+-import type { EmailProvider } from '../../src/emails/emailTypes'
+-import { createMemoryEmailProvider } from '../../src/emails/provider'
++import { readServerEnv } from './env.js'
++import { DisabledEmailProvider } from '../../src/emails/provider.js'
++import type { EmailProvider } from '../../src/emails/emailTypes.js'
++import { createMemoryEmailProvider } from '../../src/emails/provider.js'
+ 
+ /**
+  * ÉTAPE 10 — Provider d'emails côté serveur.
+diff --git a/api/_lib/emailServer.ts b/api/_lib/emailServer.ts
+index 4fd1512..bf06e14 100644
+--- a/api/_lib/emailServer.ts
++++ b/api/_lib/emailServer.ts
+@@ -1,7 +1,7 @@
+ import { createHash } from 'node:crypto'
+ import type { SupabaseClient } from '@supabase/supabase-js'
+-import type { EmailDeliveryStatus } from './emailDispatch'
+-import type { EmailType } from '../../src/emails/emailTypes'
++import type { EmailDeliveryStatus } from './emailDispatch.js'
++import type { EmailType } from '../../src/emails/emailTypes.js'
+ 
+ /**
+  * ÉTAPE 10 — Journal d'email et déduplication (service_role uniquement).
+diff --git a/api/_lib/emailTriggers.ts b/api/_lib/emailTriggers.ts
+index 8daa261..dc15917 100644
+--- a/api/_lib/emailTriggers.ts
++++ b/api/_lib/emailTriggers.ts
+@@ -1,4 +1,4 @@
+-import { renderEmail } from '../../src/emails'
++import { renderEmail } from '../../src/emails/index.js'
+ import type {
+   CartAbandonedEmailData,
+   EmailPromo,
+@@ -7,9 +7,9 @@ import type {
+   ReviewEmailData,
+   ShippingEmailData,
+   WelcomeEmailData,
+-} from '../../src/emails/emailTypes'
+-import type { OrderLineDraft } from '../../src/emails/templates/lineItems'
+-import type { EmailJob } from './emailDispatch'
++} from '../../src/emails/emailTypes.js'
++import type { OrderLineDraft } from '../../src/emails/templates/lineItems.js'
++import type { EmailJob } from './emailDispatch.js'
+ 
+ /**
+  * ÉTAPE 10 — Construction des emails transactionnels à partir d'événements
+diff --git a/api/_lib/errors.ts b/api/_lib/errors.ts
+index bfa18e6..bbc2531 100644
+--- a/api/_lib/errors.ts
++++ b/api/_lib/errors.ts
+@@ -1,9 +1,9 @@
+-import type { ApiResponse } from './types'
++import type { ApiResponse } from './types.js'
+ import {
+   PAYMENT_ERROR_MESSAGES,
+   type PaymentError,
+   type PaymentErrorCode,
+-} from '../../src/features/payments/paymentTypes'
++} from '../../src/features/payments/paymentTypes.js'
+ 
+ /**
+  * ÉTAPE 9 — Erreurs serveur.
+diff --git a/api/_lib/http.ts b/api/_lib/http.ts
+index 845832b..e25a6c9 100644
+--- a/api/_lib/http.ts
++++ b/api/_lib/http.ts
+@@ -1,5 +1,5 @@
+-import { MAX_RAW_BODY_BYTES } from './limits'
+-import type { ApiRequest, ApiResponse } from './types'
++import { MAX_RAW_BODY_BYTES } from './limits.js'
++import type { ApiRequest, ApiResponse } from './types.js'
+ 
+ /**
+  * ÉTAPE 9 — Lecture du corps de requête.
+diff --git a/api/_lib/limits.ts b/api/_lib/limits.ts
+index 95db7ab..bcd7f81 100644
+--- a/api/_lib/limits.ts
++++ b/api/_lib/limits.ts
+@@ -5,7 +5,7 @@
+  * (quantité géante, panier surdimensionné, corps de webhook surdimensionné).
+  */
+ 
+-import { MAX_PAYMENT_LINE_QUANTITY, MAX_PAYMENT_LINES } from '../../src/features/payments/paymentTypes'
++import { MAX_PAYMENT_LINE_QUANTITY, MAX_PAYMENT_LINES } from '../../src/features/payments/paymentTypes.js'
+ 
+ export { MAX_PAYMENT_LINE_QUANTITY, MAX_PAYMENT_LINES }
+ 
+diff --git a/api/_lib/orderEmailContext.ts b/api/_lib/orderEmailContext.ts
+index f016069..bddfbb0 100644
+--- a/api/_lib/orderEmailContext.ts
++++ b/api/_lib/orderEmailContext.ts
+@@ -1,7 +1,7 @@
+ import type { SupabaseClient } from '@supabase/supabase-js'
+-import type { OrderLineDraft } from '../../src/emails/templates/lineItems'
+-import { isValidEmail } from '../../src/lib/validators'
+-import type { OrderEmailContext } from './emailTriggers'
++import type { OrderLineDraft } from '../../src/emails/templates/lineItems.js'
++import { isValidEmail } from '../../src/lib/validators.js'
++import type { OrderEmailContext } from './emailTriggers.js'
+ 
+ /**
+  * ÉTAPE 10 — Lecture serveur des données nécessaires à l'email de commande.
+diff --git a/api/_lib/orderServer.ts b/api/_lib/orderServer.ts
+index 9555378..1840894 100644
+--- a/api/_lib/orderServer.ts
++++ b/api/_lib/orderServer.ts
+@@ -1,8 +1,8 @@
+ import type { SupabaseClient } from '@supabase/supabase-js'
+-import type { CheckoutRequestItem } from '../../src/features/payments/paymentTypes'
+-import type { PricedCart } from './catalogTypes'
+-import type { CreatedOrder } from './checkout'
+-import type { OrderForPayment, StripeEventStatus } from './webhook'
++import type { CheckoutRequestItem } from '../../src/features/payments/paymentTypes.js'
++import type { PricedCart } from './catalogTypes.js'
++import type { CreatedOrder } from './checkout.js'
++import type { OrderForPayment, StripeEventStatus } from './webhook.js'
+ 
+ /**
+  * ÉTAPE 9 — Accès serveur aux commandes.
+diff --git a/api/_lib/pricing.ts b/api/_lib/pricing.ts
+index 005a36c..4f285c2 100644
+--- a/api/_lib/pricing.ts
++++ b/api/_lib/pricing.ts
+@@ -3,7 +3,7 @@ import {
+   MAX_PAYMENT_LINES,
+   type CheckoutRequestItem,
+   type PaymentErrorCode,
+-} from '../../src/features/payments/paymentTypes'
++} from '../../src/features/payments/paymentTypes.js'
+ import {
+   isSupportedCurrency,
+   isUuid,
+@@ -11,7 +11,7 @@ import {
+   type PricedCart,
+   type PricedCartLine,
+   type ServerCatalogEntry,
+-} from './catalogTypes'
++} from './catalogTypes.js'
+ 
+ /**
+  * ÉTAPE 9 — Tarification serveur.
+diff --git a/api/_lib/sitemap.ts b/api/_lib/sitemap.ts
+index 19ddacd..09e5f14 100644
+--- a/api/_lib/sitemap.ts
++++ b/api/_lib/sitemap.ts
+@@ -1,5 +1,5 @@
+-import { LEGAL_DOCUMENT_PATHS } from '../../src/content/legal'
+-import { listShopProducts } from '../../src/features/shop/catalog'
++import { LEGAL_DOCUMENT_PATHS } from '../../src/content/legal/index.js'
++import { listShopProducts } from '../../src/features/shop/catalog.js'
+ 
+ /**
+  * ÉTAPE 10 — Sitemap XML généré côté serveur.
+diff --git a/api/_lib/stripeGateway.ts b/api/_lib/stripeGateway.ts
+index e9f7887..96332c2 100644
+--- a/api/_lib/stripeGateway.ts
++++ b/api/_lib/stripeGateway.ts
+@@ -1,12 +1,12 @@
+ import Stripe from 'stripe'
+-import { assertTestModeKey } from './env'
+-import { WEBHOOK_TOLERANCE_SECONDS } from './limits'
++import { assertTestModeKey } from './env.js'
++import { WEBHOOK_TOLERANCE_SECONDS } from './limits.js'
+ import type {
+   StripeCheckoutSessionInput,
+   StripeCheckoutSessionOutput,
+   StripeEvent,
+   StripeGateway,
+-} from './types'
++} from './types.js'
+ 
+ /**
+  * ÉTAPE 9 — passerelle Stripe (serveur uniquement).
+diff --git a/api/_lib/subscriptionServer.ts b/api/_lib/subscriptionServer.ts
+index 35d4382..2083733 100644
+--- a/api/_lib/subscriptionServer.ts
++++ b/api/_lib/subscriptionServer.ts
+@@ -1,5 +1,5 @@
+ import type { SupabaseClient } from '@supabase/supabase-js'
+-import { isUuid } from './catalogTypes'
++import { isUuid } from './catalogTypes.js'
+ 
+ /**
+  * ÉTAPE 12 — Accès serveur aux abonnements TAGGO.
+diff --git a/api/_lib/supabaseAdmin.ts b/api/_lib/supabaseAdmin.ts
+index 327aaa1..516fb7e 100644
+--- a/api/_lib/supabaseAdmin.ts
++++ b/api/_lib/supabaseAdmin.ts
+@@ -1,5 +1,5 @@
+ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+-import { isServerDatabaseConfigured, type ServerEnv } from './env'
++import { isServerDatabaseConfigured, type ServerEnv } from './env.js'
+ 
+ /**
+  * ÉTAPE 9 — Client Supabase côté serveur (service_role).
+diff --git a/api/_lib/vercelAdapter.ts b/api/_lib/vercelAdapter.ts
+index c2f812f..5865451 100644
+--- a/api/_lib/vercelAdapter.ts
++++ b/api/_lib/vercelAdapter.ts
+@@ -1,6 +1,6 @@
+ import type { IncomingMessage, ServerResponse } from 'node:http'
+-import { MAX_RAW_BODY_BYTES } from './limits'
+-import type { ApiRequest, ApiResponse } from './types'
++import { MAX_RAW_BODY_BYTES } from './limits.js'
++import type { ApiRequest, ApiResponse } from './types.js'
+ 
+ /**
+  * Adaptateur Vercel (runtime Node.js).
+diff --git a/api/_lib/webhook.ts b/api/_lib/webhook.ts
+index ed28a92..e4b2a58 100644
+--- a/api/_lib/webhook.ts
++++ b/api/_lib/webhook.ts
+@@ -1,5 +1,5 @@
+-import { isUuid } from './catalogTypes'
+-import type { StripeCheckoutSessionLike, StripeEvent } from './types'
++import { isUuid } from './catalogTypes.js'
++import type { StripeCheckoutSessionLike, StripeEvent } from './types.js'
+ 
+ /**
+  * ÉTAPE 9 — Traitement du webhook Stripe (serveur uniquement).
+diff --git a/api/_stripe/config.ts b/api/_stripe/config.ts
+index 93b2270..dbe26aa 100644
+--- a/api/_stripe/config.ts
++++ b/api/_stripe/config.ts
+@@ -1,9 +1,9 @@
+-import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env'
+-import { json } from '../_lib/http'
+-import { createServerSupabase } from '../_lib/supabaseAdmin'
+-import { hasPublishedPrices } from '../_lib/orderServer'
+-import type { PaymentConfigResponse } from '../../src/features/payments/paymentTypes'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env.js'
++import { json } from '../_lib/http.js'
++import { createServerSupabase } from '../_lib/supabaseAdmin.js'
++import { hasPublishedPrices } from '../_lib/orderServer.js'
++import type { PaymentConfigResponse } from '../../src/features/payments/paymentTypes.js'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+  * GET /api/stripe/config
+diff --git a/api/_stripe/create-checkout-session.ts b/api/_stripe/create-checkout-session.ts
+index da43952..8bb741b 100644
+--- a/api/_stripe/create-checkout-session.ts
++++ b/api/_stripe/create-checkout-session.ts
+@@ -1,12 +1,12 @@
+-import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env'
+-import { createSupabaseCatalogLookup } from '../_lib/catalogServer'
+-import { createCheckoutSession, checkoutResponse } from '../_lib/checkout'
+-import { attachStripeSession, createShopOrder } from '../_lib/orderServer'
+-import { createServerSupabase, createUserSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
+-import { createStripeGateway } from '../_lib/stripeGateway'
+-import { jsonBody, resolveAppUrl } from '../_lib/http'
+-import { failure } from '../_lib/errors'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env.js'
++import { createSupabaseCatalogLookup } from '../_lib/catalogServer.js'
++import { createCheckoutSession, checkoutResponse } from '../_lib/checkout.js'
++import { attachStripeSession, createShopOrder } from '../_lib/orderServer.js'
++import { createServerSupabase, createUserSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
++import { createStripeGateway } from '../_lib/stripeGateway.js'
++import { jsonBody, resolveAppUrl } from '../_lib/http.js'
++import { failure } from '../_lib/errors.js'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+  * POST /api/stripe/create-checkout-session
+diff --git a/api/_stripe/webhook.ts b/api/_stripe/webhook.ts
+index df382b9..0e08b05 100644
+--- a/api/_stripe/webhook.ts
++++ b/api/_stripe/webhook.ts
+@@ -1,16 +1,16 @@
+-import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env'
+-import { getHeader, json, readRawBody } from '../_lib/http'
+-import { failure } from '../_lib/errors'
+-import { createServerSupabase } from '../_lib/supabaseAdmin'
+-import { createStripeGateway } from '../_lib/stripeGateway'
+-import { beginStripeEvent, finishStripeEvent, findOrderForPayment, markOrderPaid, reserveTaggos } from '../_lib/orderServer'
+-import { processStripeEvent, stripeWebhookHttpStatus } from '../_lib/webhook'
+-import { dispatchTransactionalEmail } from '../_lib/emailDispatch'
+-import { beginEmailEvent, finishEmailEvent } from '../_lib/emailServer'
+-import { createEmailProvider } from '../_lib/emailProvider'
+-import { buildOrderConfirmedJob, buildDashboardUrl } from '../_lib/emailTriggers'
+-import { loadOrderEmailContext } from '../_lib/orderEmailContext'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++import { isServerDatabaseConfigured, isStripeConfigured, readServerEnv } from '../_lib/env.js'
++import { getHeader, json, readRawBody } from '../_lib/http.js'
++import { failure } from '../_lib/errors.js'
++import { createServerSupabase } from '../_lib/supabaseAdmin.js'
++import { createStripeGateway } from '../_lib/stripeGateway.js'
++import { beginStripeEvent, finishStripeEvent, findOrderForPayment, markOrderPaid, reserveTaggos } from '../_lib/orderServer.js'
++import { processStripeEvent, stripeWebhookHttpStatus } from '../_lib/webhook.js'
++import { dispatchTransactionalEmail } from '../_lib/emailDispatch.js'
++import { beginEmailEvent, finishEmailEvent } from '../_lib/emailServer.js'
++import { createEmailProvider } from '../_lib/emailProvider.js'
++import { buildOrderConfirmedJob, buildDashboardUrl } from '../_lib/emailTriggers.js'
++import { loadOrderEmailContext } from '../_lib/orderEmailContext.js'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+  * POST /api/stripe/webhook
+diff --git a/api/_subscriptions/auto-renew.ts b/api/_subscriptions/auto-renew.ts
+index 5993b45..ecbe89b 100644
+--- a/api/_subscriptions/auto-renew.ts
++++ b/api/_subscriptions/auto-renew.ts
+@@ -1,8 +1,8 @@
+-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
+-import { json } from '../_lib/http'
+-import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
+-import { setTaggoAutoRenew, type SubscriptionFailureReason } from '../_lib/subscriptionServer'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
++import { json } from '../_lib/http.js'
++import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
++import { setTaggoAutoRenew, type SubscriptionFailureReason } from '../_lib/subscriptionServer.js'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+  * ÉTAPE 12 — POST /api/subscriptions/auto-renew?qr_id=…&enabled=true|false
+diff --git a/api/_subscriptions/renew.ts b/api/_subscriptions/renew.ts
+index a5b155e..9674b38 100644
+--- a/api/_subscriptions/renew.ts
++++ b/api/_subscriptions/renew.ts
+@@ -1,8 +1,8 @@
+-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
+-import { json } from '../_lib/http'
+-import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
+-import { requestTaggoRenewal, type SubscriptionFailureReason } from '../_lib/subscriptionServer'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
++import { json } from '../_lib/http.js'
++import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
++import { requestTaggoRenewal, type SubscriptionFailureReason } from '../_lib/subscriptionServer.js'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+  * ÉTAPE 12 — POST /api/subscriptions/renew?qr_id=…&auto_renew=…
+diff --git a/api/_subscriptions/taggo.ts b/api/_subscriptions/taggo.ts
+index 9dc338f..1324e10 100644
+--- a/api/_subscriptions/taggo.ts
++++ b/api/_subscriptions/taggo.ts
+@@ -1,12 +1,12 @@
+-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
+-import { json } from '../_lib/http'
+-import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
++import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
++import { json } from '../_lib/http.js'
++import { createServerSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
+ import {
+   getTaggoSubscriptionState,
+   RENEWAL_PRICE_CONFIGURED,
+   type SubscriptionFailureReason,
+-} from '../_lib/subscriptionServer'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++} from '../_lib/subscriptionServer.js'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+  * ÉTAPE 12 — GET /api/subscriptions/taggo?qr_id=…
+diff --git a/api/analytics.ts b/api/analytics.ts
+index 78e6293..99fb043 100644
+--- a/api/analytics.ts
++++ b/api/analytics.ts
+@@ -1,8 +1,8 @@
+-import { resolveAction } from './_lib/http'
+-import type { ApiRequest, ApiResponse } from './_lib/types'
+-import { adapt } from './_lib/vercelAdapter'
+-import scan from './_analytics/scan'
+-import taggo from './_analytics/taggo'
++import { resolveAction } from './_lib/http.js'
++import type { ApiRequest, ApiResponse } from './_lib/types.js'
++import { adapt } from './_lib/vercelAdapter.js'
++import scan from './_analytics/scan.js'
++import taggo from './_analytics/taggo.js'
+ 
+ export async function handler(req: ApiRequest): Promise<ApiResponse> {
+   switch (resolveAction(req, 'analytics')) {
+diff --git a/api/cron/reconcile-paid-orders.ts b/api/cron/reconcile-paid-orders.ts
+index 4c73970..e6bc9ec 100644
+--- a/api/cron/reconcile-paid-orders.ts
++++ b/api/cron/reconcile-paid-orders.ts
+@@ -1,16 +1,16 @@
+-import { adapt } from '../_lib/vercelAdapter'
++import { adapt } from '../_lib/vercelAdapter.js'
+ import { timingSafeEqual } from 'node:crypto'
+-import { readServerEnv, isServerDatabaseConfigured } from '../_lib/env'
+-import { getHeader, json } from '../_lib/http'
+-import { createServerSupabase } from '../_lib/supabaseAdmin'
+-import { reserveTaggos } from '../_lib/orderServer'
+-import { dispatchTransactionalEmail } from '../_lib/emailDispatch'
+-import { beginEmailEvent, finishEmailEvent } from '../_lib/emailServer'
+-import { createEmailProvider } from '../_lib/emailProvider'
+-import { buildOrderConfirmedJob, buildDashboardUrl } from '../_lib/emailTriggers'
+-import { loadOrderEmailContext } from '../_lib/orderEmailContext'
++import { readServerEnv, isServerDatabaseConfigured } from '../_lib/env.js'
++import { getHeader, json } from '../_lib/http.js'
++import { createServerSupabase } from '../_lib/supabaseAdmin.js'
++import { reserveTaggos } from '../_lib/orderServer.js'
++import { dispatchTransactionalEmail } from '../_lib/emailDispatch.js'
++import { beginEmailEvent, finishEmailEvent } from '../_lib/emailServer.js'
++import { createEmailProvider } from '../_lib/emailProvider.js'
++import { buildOrderConfirmedJob, buildDashboardUrl } from '../_lib/emailTriggers.js'
++import { loadOrderEmailContext } from '../_lib/orderEmailContext.js'
+ import type { SupabaseClient } from '@supabase/supabase-js'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ type PendingOrder = {
+   order_id: string
+diff --git a/api/orders/status.ts b/api/orders/status.ts
+index 6cbd7d2..3ebe52d 100644
+--- a/api/orders/status.ts
++++ b/api/orders/status.ts
+@@ -1,12 +1,12 @@
+-import { adapt } from '../_lib/vercelAdapter'
+-import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env'
+-import { json } from '../_lib/http'
+-import { failure } from '../_lib/errors'
+-import { isUuid } from '../_lib/catalogTypes'
+-import { extractBearerToken } from '../_lib/supabaseAdmin'
+-import { createServerSupabase, resolveAuthenticatedUser } from '../_lib/supabaseAdmin'
+-import { getOrderPaymentStatus } from '../_lib/orderServer'
+-import type { ApiRequest, ApiResponse } from '../_lib/types'
++import { adapt } from '../_lib/vercelAdapter.js'
++import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
++import { json } from '../_lib/http.js'
++import { failure } from '../_lib/errors.js'
++import { isUuid } from '../_lib/catalogTypes.js'
++import { extractBearerToken } from '../_lib/supabaseAdmin.js'
++import { createServerSupabase, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
++import { getOrderPaymentStatus } from '../_lib/orderServer.js'
++import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+  * GET /api/orders/status?order_id=...
+diff --git a/api/sitemap.ts b/api/sitemap.ts
+index 468c5f0..4a33a55 100644
+--- a/api/sitemap.ts
++++ b/api/sitemap.ts
+@@ -1,7 +1,7 @@
+-import { adapt } from './_lib/vercelAdapter'
+-import { readServerEnv } from './_lib/env'
+-import { buildSitemapXml } from './_lib/sitemap'
+-import type { ApiRequest, ApiResponse } from './_lib/types'
++import { adapt } from './_lib/vercelAdapter.js'
++import { readServerEnv } from './_lib/env.js'
++import { buildSitemapXml } from './_lib/sitemap.js'
++import type { ApiRequest, ApiResponse } from './_lib/types.js'
+ 
+ /**
+  * GET /sitemap.xml
+diff --git a/api/stripe.ts b/api/stripe.ts
+index ac2a7b5..cfd3e13 100644
+--- a/api/stripe.ts
++++ b/api/stripe.ts
+@@ -1,9 +1,9 @@
+-import { resolveAction } from './_lib/http'
+-import type { ApiRequest, ApiResponse } from './_lib/types'
+-import { adapt } from './_lib/vercelAdapter'
+-import stripeConfig from './_stripe/config'
+-import createCheckoutSession from './_stripe/create-checkout-session'
+-import webhook from './_stripe/webhook'
++import { resolveAction } from './_lib/http.js'
++import type { ApiRequest, ApiResponse } from './_lib/types.js'
++import { adapt } from './_lib/vercelAdapter.js'
++import stripeConfig from './_stripe/config.js'
++import createCheckoutSession from './_stripe/create-checkout-session.js'
++import webhook from './_stripe/webhook.js'
+ 
+ export async function handler(req: ApiRequest): Promise<ApiResponse> {
+   switch (resolveAction(req, 'stripe')) {
+diff --git a/api/subscriptions.ts b/api/subscriptions.ts
+index 03ee564..0d90b2d 100644
+--- a/api/subscriptions.ts
++++ b/api/subscriptions.ts
+@@ -1,9 +1,9 @@
+-import { resolveAction } from './_lib/http'
+-import type { ApiRequest, ApiResponse } from './_lib/types'
+-import { adapt } from './_lib/vercelAdapter'
+-import taggo from './_subscriptions/taggo'
+-import renew from './_subscriptions/renew'
+-import autoRenew from './_subscriptions/auto-renew'
++import { resolveAction } from './_lib/http.js'
++import type { ApiRequest, ApiResponse } from './_lib/types.js'
++import { adapt } from './_lib/vercelAdapter.js'
++import taggo from './_subscriptions/taggo.js'
++import renew from './_subscriptions/renew.js'
++import autoRenew from './_subscriptions/auto-renew.js'
+ 
+ export async function handler(req: ApiRequest): Promise<ApiResponse> {
+   switch (resolveAction(req, 'subscriptions')) {
+diff --git a/package.json b/package.json
+index abffb1b..3ddbc21 100644
+--- a/package.json
++++ b/package.json
+@@ -6,6 +6,7 @@
+   "scripts": {
+     "dev": "vite",
+     "typecheck": "tsc -b --pretty false",
++    "check:api-esm": "node scripts/check-api-esm.mjs",
+     "build": "vite build",
+     "build:check": "tsc -b && vite build",
+     "lint": "oxlint .",
+diff --git a/scripts/add-esm-extensions.mjs b/scripts/add-esm-extensions.mjs
+new file mode 100644
+index 0000000..7cc3e02
+--- /dev/null
++++ b/scripts/add-esm-extensions.mjs
+@@ -0,0 +1,69 @@
++// Ajoute l'extension `.js` aux imports relatifs du code exécuté côté serveur
++// (api/** hors tests + les modules de src/ qu'ils importent, transitivement).
++// Vercel compile chaque fichier en ESM (package.json "type": "module") : Node
++// exige alors des chemins explicites. TypeScript (moduleResolution "bundler"),
++// Vite et Vitest résolvent `./x.js` vers `./x.ts`.
++import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
++import { dirname, join, relative, resolve } from 'node:path'
++
++const root = resolve(import.meta.dirname, '..')
++const SPEC = /(\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]*|\.{1,2})\2/g
++const CANDIDATES = ['.ts', '.tsx', '/index.ts', '/index.tsx']
++
++export function listApiFiles(dir = join(root, 'api')) {
++  const out = []
++  for (const entry of readdirSync(dir)) {
++    const full = join(dir, entry)
++    if (statSync(full).isDirectory()) out.push(...listApiFiles(full))
++    else if (entry.endsWith('.ts') && !entry.endsWith('.test.ts')) out.push(full)
++  }
++  return out
++}
++
++export function resolveSpecifier(fromFile, spec) {
++  if (/\.(?:js|mjs|json)$/.test(spec)) return { file: resolve(dirname(fromFile), spec), spec }
++  const base = resolve(dirname(fromFile), spec)
++  for (const suffix of CANDIDATES) {
++    if (existsSync(base + suffix) && statSync(base + suffix).isFile()) {
++      const target = base + suffix
++      const isIndex = suffix.startsWith('/')
++      const rewritten = (isIndex ? `${spec.replace(/\/$/, '')}/index` : spec) + '.js'
++      return { file: target, spec: rewritten, tsx: target.endsWith('.tsx') }
++    }
++  }
++  return null
++}
++
++export function closure(entries) {
++  const seen = new Set()
++  const queue = [...entries]
++  while (queue.length) {
++    const file = queue.pop()
++    if (seen.has(file) || !/\.tsx?$/.test(file)) continue
++    seen.add(file)
++    const source = readFileSync(file, 'utf8')
++    for (const match of source.matchAll(SPEC)) {
++      const resolved = resolveSpecifier(file, match[3])
++      if (resolved) queue.push(resolved.file)
++    }
++  }
++  return [...seen]
++}
++
++if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('add-esm-extensions.mjs')) {
++  let changed = 0
++  for (const file of closure(listApiFiles())) {
++    const source = readFileSync(file, 'utf8')
++    const next = source.replace(SPEC, (whole, prefix, quote, spec) => {
++      const resolved = resolveSpecifier(file, spec)
++      if (!resolved) throw new Error(`Import introuvable : ${spec} dans ${relative(root, file)}`)
++      if (resolved.tsx) throw new Error(`Module .tsx dans le code serveur : ${spec} (${relative(root, file)})`)
++      return `${prefix}${quote}${resolved.spec}${quote}`
++    })
++    if (next !== source) {
++      writeFileSync(file, next)
++      changed += 1
++    }
++  }
++  console.log(`${changed} fichier(s) modifié(s)`)
++}
+diff --git a/scripts/check-api-esm.mjs b/scripts/check-api-esm.mjs
+new file mode 100644
+index 0000000..7728115
+--- /dev/null
++++ b/scripts/check-api-esm.mjs
+@@ -0,0 +1,53 @@
++// Simule le runtime Vercel : compile api/ en ESM (un .js par fichier, imports
++// inchangés) puis importe chaque point d'entrée avec Node. Échoue sur le moindre
++// ERR_MODULE_NOT_FOUND (import sans extension) ou si l'export par défaut n'est
++// pas une fonction.
++import { execFileSync } from 'node:child_process'
++import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join, resolve } from 'node:path'
++import { pathToFileURL } from 'node:url'
++
++const root = resolve(import.meta.dirname, '..')
++const out = mkdtempSync(join(tmpdir(), 'taggo-api-esm-'))
++const ENTRIES = [
++  'api/analytics.js',
++  'api/cron/reconcile-paid-orders.js',
++  'api/orders/status.js',
++  'api/sitemap.js',
++  'api/stripe.js',
++  'api/subscriptions.js',
++]
++
++try {
++  execFileSync(
++    process.execPath,
++    [
++      join(root, 'node_modules/typescript/bin/tsc'),
++      '-p', join(root, 'tsconfig.api.json'),
++      '--noEmit', 'false',
++      '--allowImportingTsExtensions', 'false',
++      '--outDir', out,
++      '--rootDir', root,
++      '--tsBuildInfoFile', join(out, '.tsbuildinfo'),
++    ],
++    { stdio: 'inherit' },
++  )
++  writeFileSync(join(out, 'package.json'), '{"type":"module"}')
++  symlinkSync(join(root, 'node_modules'), join(out, 'node_modules'), 'junction')
++
++  let failed = 0
++  for (const entry of ENTRIES) {
++    try {
++      const mod = await import(pathToFileURL(join(out, entry)).href)
++      if (typeof mod.default !== 'function') throw new Error('export par défaut absent ou non fonction')
++      console.log(`OK    ${entry}`)
++    } catch (error) {
++      failed += 1
++      console.error(`ECHEC ${entry} : ${error.code ?? ''} ${String(error.message).split('\n')[0]}`)
++    }
++  }
++  if (failed > 0) process.exitCode = 1
++} finally {
++  rmSync(out, { recursive: true, force: true })
++}
+diff --git a/src/content/legal/cookies.ts b/src/content/legal/cookies.ts
+index 6327a54..5e4d4be 100644
+--- a/src/content/legal/cookies.ts
++++ b/src/content/legal/cookies.ts
+@@ -1,5 +1,5 @@
+-import { BUSINESS, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business'
+-import type { ContentDocument, ContentSection } from '../types'
++import { BUSINESS, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business.js'
++import type { ContentDocument, ContentSection } from '../types.js'
+ 
+ export type CookieCategoryId = 'necessary' | 'preferences' | 'analytics' | 'marketing'
+ 
+diff --git a/src/content/legal/index.ts b/src/content/legal/index.ts
+index 60a1dea..cc0838c 100644
+--- a/src/content/legal/index.ts
++++ b/src/content/legal/index.ts
+@@ -1,17 +1,17 @@
+-import type { ContentDocument } from '../types'
+-import { legalNoticeDocument } from './notice'
+-import { legalPrivacyDocument } from './privacy'
+-import { legalTermsDocument } from './terms'
+-import { legalCookiesDocument } from './cookies'
+-import { shippingDocument } from './shipping'
++import type { ContentDocument } from '../types.js'
++import { legalNoticeDocument } from './notice.js'
++import { legalPrivacyDocument } from './privacy.js'
++import { legalTermsDocument } from './terms.js'
++import { legalCookiesDocument } from './cookies.js'
++import { shippingDocument } from './shipping.js'
+ 
+-export type { CookieCategory, CookieCategoryId } from './cookies'
++export type { CookieCategory, CookieCategoryId } from './cookies.js'
+ 
+-export { legalNoticeDocument } from './notice'
+-export { legalPrivacyDocument } from './privacy'
+-export { legalTermsDocument } from './terms'
+-export { legalCookiesDocument, COOKIE_CATEGORIES, OPTIONAL_COOKIE_CATEGORIES, cookieCategoryById } from './cookies'
+-export { shippingDocument } from './shipping'
++export { legalNoticeDocument } from './notice.js'
++export { legalPrivacyDocument } from './privacy.js'
++export { legalTermsDocument } from './terms.js'
++export { legalCookiesDocument, COOKIE_CATEGORIES, OPTIONAL_COOKIE_CATEGORIES, cookieCategoryById } from './cookies.js'
++export { shippingDocument } from './shipping.js'
+ 
+ /** Index des documents publics par route, utilisé par les pages, le footer et les tests. */
+ export const LEGAL_DOCUMENTS_BY_PATH: Record<string, ContentDocument> = {
+diff --git a/src/content/legal/notice.ts b/src/content/legal/notice.ts
+index 7c73151..15bb263 100644
+--- a/src/content/legal/notice.ts
++++ b/src/content/legal/notice.ts
+@@ -1,5 +1,5 @@
+-import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business'
+-import type { ContentDocument } from '../types'
++import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business.js'
++import type { ContentDocument } from '../types.js'
+ 
+ /**
+  * ÉTAPE 10 — Mentions légales (route `/legal/notice`).
+diff --git a/src/content/legal/privacy.ts b/src/content/legal/privacy.ts
+index 8febe52..7f248cf 100644
+--- a/src/content/legal/privacy.ts
++++ b/src/content/legal/privacy.ts
+@@ -1,5 +1,5 @@
+-import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business'
+-import type { ContentDocument } from '../types'
++import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business.js'
++import type { ContentDocument } from '../types.js'
+ 
+ /**
+  * ÉTAPE 10 — Politique de confidentialité / RGPD (route `/legal/privacy`).
+diff --git a/src/content/legal/shipping.ts b/src/content/legal/shipping.ts
+index 0a0f9cf..a7c14b8 100644
+--- a/src/content/legal/shipping.ts
++++ b/src/content/legal/shipping.ts
+@@ -1,5 +1,5 @@
+-import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business'
+-import type { ContentDocument } from '../types'
++import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business.js'
++import type { ContentDocument } from '../types.js'
+ 
+ /**
+  * ÉTAPE 10 — Informations de livraison et de retours (route `/shipping`).
+diff --git a/src/content/legal/terms.ts b/src/content/legal/terms.ts
+index 746366c..5ca0f60 100644
+--- a/src/content/legal/terms.ts
++++ b/src/content/legal/terms.ts
+@@ -1,5 +1,5 @@
+-import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business'
+-import type { ContentDocument } from '../types'
++import { BUSINESS, businessValue, LEGAL_DOCUMENTS_UPDATED_AT, LEGAL_REVIEW_NOTICE } from '../../config/business.js'
++import type { ContentDocument } from '../types.js'
+ 
+ /**
+  * ÉTAPE 10 — Conditions Générales de Vente (route `/legal/terms`).
+diff --git a/src/emails/components/layout.ts b/src/emails/components/layout.ts
+index 40e5b4f..8517991 100644
+--- a/src/emails/components/layout.ts
++++ b/src/emails/components/layout.ts
+@@ -1,5 +1,5 @@
+-import { BUSINESS } from '../../config/business'
+-import { clamp, escapeAttribute, escapeHtml } from '../escape'
++import { BUSINESS } from '../../config/business.js'
++import { clamp, escapeAttribute, escapeHtml } from '../escape.js'
+ 
+ /**
+  * ÉTAPE 10 — Gabarit d'email HTML + texte brut.
+diff --git a/src/emails/index.ts b/src/emails/index.ts
+index 14c9257..294b6f0 100644
+--- a/src/emails/index.ts
++++ b/src/emails/index.ts
+@@ -1,20 +1,20 @@
+-import { renderCartAbandonedEmail } from './templates/cartAbandoned'
+-import { renderDeliveryEmail } from './templates/delivery'
+-import { renderOrderConfirmationEmail } from './templates/orderConfirmed'
+-import { renderPasswordResetEmail } from './templates/passwordReset'
+-import { renderReviewRequestEmail } from './templates/review'
+-import { renderShippingEmail } from './templates/shipping'
++import { renderCartAbandonedEmail } from './templates/cartAbandoned.js'
++import { renderDeliveryEmail } from './templates/delivery.js'
++import { renderOrderConfirmationEmail } from './templates/orderConfirmed.js'
++import { renderPasswordResetEmail } from './templates/passwordReset.js'
++import { renderReviewRequestEmail } from './templates/review.js'
++import { renderShippingEmail } from './templates/shipping.js'
+ import {
+   renderSubscriptionExpiredEmail,
+   renderSubscriptionExpiringEmail,
+   renderSubscriptionRenewedEmail,
+-} from './templates/subscription'
+-import { renderWelcomeEmail } from './templates/welcome'
+-import { EMAIL_TYPES, type EmailTemplateData, type EmailType, type RenderedEmail } from './emailTypes'
++} from './templates/subscription.js'
++import { renderWelcomeEmail } from './templates/welcome.js'
++import { EMAIL_TYPES, type EmailTemplateData, type EmailType, type RenderedEmail } from './emailTypes.js'
+ 
+ export { EMAIL_TYPES }
+ export type { EmailTemplateData, EmailType, RenderedEmail }
+-export type { EmailDraft } from './templates/lineItems'
++export type { EmailDraft } from './templates/lineItems.js'
+ 
+ /**
+  * ÉTAPE 10 — Rendu d'un email transactionnel.
+diff --git a/src/emails/provider.ts b/src/emails/provider.ts
+index 45e1eb9..a3822d5 100644
+--- a/src/emails/provider.ts
++++ b/src/emails/provider.ts
+@@ -1,4 +1,4 @@
+-import type { EmailProvider, EmailSendRequest, EmailSendResult } from './emailTypes'
++import type { EmailProvider, EmailSendRequest, EmailSendResult } from './emailTypes.js'
+ 
+ /**
+  * ÉTAPE 10 — Provider d'emails.
+diff --git a/src/emails/templates/cartAbandoned.ts b/src/emails/templates/cartAbandoned.ts
+index 3560e5b..6b4a9e5 100644
+--- a/src/emails/templates/cartAbandoned.ts
++++ b/src/emails/templates/cartAbandoned.ts
+@@ -5,11 +5,11 @@ import {
+   paragraphHtml,
+   renderEmailLayout,
+   signatureShort,
+-} from '../components/layout'
+-import { clamp, safeUrl } from '../escape'
+-import type { CartAbandonedEmailData } from '../emailTypes'
+-import { promoBlocks } from './review'
+-import type { EmailDraft } from './lineItems'
++} from '../components/layout.js'
++import { clamp, safeUrl } from '../escape.js'
++import type { CartAbandonedEmailData } from '../emailTypes.js'
++import { promoBlocks } from './review.js'
++import type { EmailDraft } from './lineItems.js'
+ 
+ const INTRO = 'Ton panier TAGGO t’attend toujours.'
+ 
+diff --git a/src/emails/templates/delivery.ts b/src/emails/templates/delivery.ts
+index 809e310..50c0b80 100644
+--- a/src/emails/templates/delivery.ts
++++ b/src/emails/templates/delivery.ts
+@@ -8,10 +8,10 @@ import {
+   paragraphText,
+   renderEmailLayout,
+   signatureShort,
+-} from '../components/layout'
+-import { clamp, escapeHtml, safeUrl } from '../escape'
+-import type { OrderEmailData } from '../emailTypes'
+-import type { EmailDraft } from './lineItems'
++} from '../components/layout.js'
++import { clamp, escapeHtml, safeUrl } from '../escape.js'
++import type { OrderEmailData } from '../emailTypes.js'
++import type { EmailDraft } from './lineItems.js'
+ 
+ const STEPS = [
+   'Ouvre ton colis.',
+diff --git a/src/emails/templates/lineItems.ts b/src/emails/templates/lineItems.ts
+index dce631f..3b64371 100644
+--- a/src/emails/templates/lineItems.ts
++++ b/src/emails/templates/lineItems.ts
+@@ -1,5 +1,5 @@
+-import { escapeHtml, clamp } from '../escape'
+-import type { EmailOrderLine } from '../emailTypes'
++import { escapeHtml, clamp } from '../escape.js'
++import type { EmailOrderLine } from '../emailTypes.js'
+ 
+ /** Brouillon d'email avant assemblage (type, destinataire). */
+ export type EmailDraft = {
+diff --git a/src/emails/templates/orderConfirmed.ts b/src/emails/templates/orderConfirmed.ts
+index b8928de..a4c78fa 100644
+--- a/src/emails/templates/orderConfirmed.ts
++++ b/src/emails/templates/orderConfirmed.ts
+@@ -8,11 +8,11 @@ import {
+   paragraphText,
+   renderEmailLayout,
+   signature,
+-} from '../components/layout'
+-import { BUSINESS } from '../../config/business'
+-import { clamp, escapeHtml, safeUrl } from '../escape'
+-import type { OrderEmailData } from '../emailTypes'
+-import { orderLinesHtml, orderLinesText, type EmailDraft } from './lineItems'
++} from '../components/layout.js'
++import { BUSINESS } from '../../config/business.js'
++import { clamp, escapeHtml, safeUrl } from '../escape.js'
++import type { OrderEmailData } from '../emailTypes.js'
++import { orderLinesHtml, orderLinesText, type EmailDraft } from './lineItems.js'
+ 
+ const NEXT_STEPS = [
+   'choisir la destination de ton QR code',
+diff --git a/src/emails/templates/passwordReset.ts b/src/emails/templates/passwordReset.ts
+index 12b2ff1..7e80338 100644
+--- a/src/emails/templates/passwordReset.ts
++++ b/src/emails/templates/passwordReset.ts
+@@ -5,10 +5,10 @@ import {
+   paragraphHtml,
+   renderEmailLayout,
+   signatureShort,
+-} from '../components/layout'
+-import { clamp, safeUrl } from '../escape'
+-import type { PasswordResetEmailData } from '../emailTypes'
+-import type { EmailDraft } from './lineItems'
++} from '../components/layout.js'
++import { clamp, safeUrl } from '../escape.js'
++import type { PasswordResetEmailData } from '../emailTypes.js'
++import type { EmailDraft } from './lineItems.js'
+ 
+ const INTRO =
+   'Une demande de réinitialisation du mot de passe de ton compte TAGGO a été effectuée.'
+diff --git a/src/emails/templates/review.ts b/src/emails/templates/review.ts
+index c8901a9..7d0c868 100644
+--- a/src/emails/templates/review.ts
++++ b/src/emails/templates/review.ts
+@@ -7,10 +7,10 @@ import {
+   paragraphHtml,
+   renderEmailLayout,
+   signature,
+-} from '../components/layout'
+-import { clamp, safeUrl } from '../escape'
+-import type { EmailPromo, ReviewEmailData } from '../emailTypes'
+-import type { EmailDraft } from './lineItems'
++} from '../components/layout.js'
++import { clamp, safeUrl } from '../escape.js'
++import type { EmailPromo, ReviewEmailData } from '../emailTypes.js'
++import type { EmailDraft } from './lineItems.js'
+ 
+ const QUESTIONS = [
+   'La coupe te convient-elle ?',
+diff --git a/src/emails/templates/shipping.ts b/src/emails/templates/shipping.ts
+index abd4c4e..8f422f8 100644
+--- a/src/emails/templates/shipping.ts
++++ b/src/emails/templates/shipping.ts
+@@ -6,10 +6,10 @@ import {
+   paragraphText,
+   renderEmailLayout,
+   signatureShort,
+-} from '../components/layout'
+-import { clamp, safeUrl } from '../escape'
+-import type { ShippingEmailData } from '../emailTypes'
+-import { orderLinesHtml, orderLinesText, type EmailDraft } from './lineItems'
++} from '../components/layout.js'
++import { clamp, safeUrl } from '../escape.js'
++import type { ShippingEmailData } from '../emailTypes.js'
++import { orderLinesHtml, orderLinesText, type EmailDraft } from './lineItems.js'
+ 
+ const INTRO = 'Ta commande TAGGO vient d’être remise au transporteur.'
+ 
+diff --git a/src/emails/templates/subscription.ts b/src/emails/templates/subscription.ts
+index 4df6f8b..13df85e 100644
+--- a/src/emails/templates/subscription.ts
++++ b/src/emails/templates/subscription.ts
+@@ -5,10 +5,10 @@ import {
+   paragraphHtml,
+   renderEmailLayout,
+   signature,
+-} from '../components/layout'
+-import { safeUrl } from '../escape'
+-import type { TaggoSubscriptionEmailData } from '../emailTypes'
+-import type { EmailDraft } from './lineItems'
++} from '../components/layout.js'
++import { safeUrl } from '../escape.js'
++import type { TaggoSubscriptionEmailData } from '../emailTypes.js'
++import type { EmailDraft } from './lineItems.js'
+ 
+ /**
+  * ÉTAPE 12 — Emails d'abonnement TAGGO.
+diff --git a/src/emails/templates/welcome.ts b/src/emails/templates/welcome.ts
+index 34e3d37..92013ef 100644
+--- a/src/emails/templates/welcome.ts
++++ b/src/emails/templates/welcome.ts
+@@ -5,11 +5,11 @@ import {
+   paragraphHtml,
+   renderEmailLayout,
+   signature,
+-} from '../components/layout'
+-import { safeUrl } from '../escape'
+-import type { WelcomeEmailData } from '../emailTypes'
+-import { promoBlocks } from './review'
+-import type { EmailDraft } from './lineItems'
++} from '../components/layout.js'
++import { safeUrl } from '../escape.js'
++import type { WelcomeEmailData } from '../emailTypes.js'
++import { promoBlocks } from './review.js'
++import type { EmailDraft } from './lineItems.js'
+ 
+ const INTRO = "Bienvenue dans l'univers TAGGO. Ici, les vêtements connectent le physique au numérique."
+ 
+diff --git a/src/features/shop/catalog.ts b/src/features/shop/catalog.ts
+index 86de195..550b417 100644
+--- a/src/features/shop/catalog.ts
++++ b/src/features/shop/catalog.ts
+@@ -1,5 +1,5 @@
+-import type { Product, ProductVariant } from './productTypes'
+-import { isVariantAvailable } from './productTypes'
++import type { Product, ProductVariant } from './productTypes.js'
++import { isVariantAvailable } from './productTypes.js'
+ 
+ /**
+  * TAGGO shop catalog — the only place products, variants and prices are declared.
+-- 
+2.43.0
+

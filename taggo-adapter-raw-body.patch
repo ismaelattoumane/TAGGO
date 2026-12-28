@@ -1,0 +1,91 @@
+From 05b87e83845b864bb5972584f390bb55e5d9a78d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 16:53:20 +0000
+Subject: [PATCH] =?UTF-8?q?fix(vercel):=20lire=20le=20flux=20avant=20req.b?=
+ =?UTF-8?q?ody=20(corps=20brut=20pr=C3=A9serv=C3=A9=20pour=20la=20signatur?=
+ =?UTF-8?q?e=20Stripe)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Sur Vercel, req.body est une propriété paresseuse qui parse et consomme le flux au
+premier accès. L'adaptateur y accédait en premier : le corps brut était perdu.
+On lit désormais le flux d'abord ; req.body n'est repris que si le flux est déjà épuisé.
+Test de non-régression qui imite le getter paresseux.
+---
+ api/_lib/vercelAdapter.ts            | 19 ++++++++++++-------
+ tests/api/_lib/vercelAdapter.test.ts | 28 ++++++++++++++++++++++++++++
+ 2 files changed, 40 insertions(+), 7 deletions(-)
+
+diff --git a/api/_lib/vercelAdapter.ts b/api/_lib/vercelAdapter.ts
+index 5865451..18c5869 100644
+--- a/api/_lib/vercelAdapter.ts
++++ b/api/_lib/vercelAdapter.ts
+@@ -95,13 +95,18 @@ export function adapt(handler: ApiHandler): NodeHandler {
+     const url = nodeReq.url ?? '/'
+ 
+     try {
+-      // Si la plateforme a déjà consommé et parsé le corps, on le reprend tel
+-      // quel (le flux est épuisé) ; sinon on lit le flux brut.
+-      const preParsed = (nodeReq as { body?: unknown }).body
+-      let body: unknown = preParsed
+-      if (body === undefined && method !== 'GET' && method !== 'HEAD') {
+-        const raw = await readStream(nodeReq)
+-        body = raw === '' ? undefined : raw
++      // IMPORTANT : on lit le flux AVANT de toucher à `req.body`. Sur Vercel, `body`
++      // est une propriété paresseuse qui parse (et consomme) le flux dès qu'on y
++      // accède : le corps brut serait perdu et la signature Stripe ne passerait plus.
++      // On ne reprend `req.body` que si le flux a déjà été consommé en amont.
++      let body: unknown
++      if (method !== 'GET' && method !== 'HEAD') {
++        if (nodeReq.readableEnded || nodeReq.destroyed) {
++          body = (nodeReq as { body?: unknown }).body
++        } else {
++          const raw = await readStream(nodeReq)
++          body = raw === '' ? undefined : raw
++        }
+       }
+ 
+       const apiReq: ApiRequest = {
+diff --git a/tests/api/_lib/vercelAdapter.test.ts b/tests/api/_lib/vercelAdapter.test.ts
+index 813b404..69c599c 100644
+--- a/tests/api/_lib/vercelAdapter.test.ts
++++ b/tests/api/_lib/vercelAdapter.test.ts
+@@ -88,6 +88,34 @@ describe('adapt — requête', () => {
+     expect(verified).toBe(true)
+   })
+ 
++  it('ne déclenche pas le parseur paresseux de req.body de Vercel (corps brut intact)', async () => {
++    let received: unknown
++    let lazyBodyTouched = false
++    server = createServer((req, res) => {
++      // Imite l'aide de Vercel : `body` parse et consomme le flux au premier accès.
++      Object.defineProperty(req, 'body', {
++        configurable: true,
++        get: () => {
++          lazyBodyTouched = true
++          return { parsed: true }
++        },
++      })
++      void adapt(async (apiReq) => {
++        received = apiReq.body
++        return { status: 200, body: { ok: true } }
++      })(req, res)
++    })
++    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
++    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
++
++    const payload = '{ "id" : "evt_1",  "spaced":   true }'
++    const res = await fetch(`${base}/api/stripe/webhook`, { method: 'POST', body: payload })
++
++    expect(res.status).toBe(200)
++    expect(received).toBe(payload)
++    expect(lazyBodyTouched).toBe(false)
++  })
++
+   it('refuse un corps trop gros avec 413', async () => {
+     const base = await start(async () => ({ status: 200, body: { ok: true } }))
+     const res = await fetch(`${base}/api/x`, { method: 'POST', body: 'x'.repeat(MAX_RAW_BODY_BYTES + 1) })
+-- 
+2.43.0
+

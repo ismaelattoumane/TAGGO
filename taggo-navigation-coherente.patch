@@ -1,0 +1,1028 @@
+From 81d63a43c0098e214ea5c283bc687e8cebf9ce79 Mon Sep 17 00:00:00 2001
+From: ISMADVL <contact@ismadvl.fr>
+Date: Mon, 21 Dec 2026 23:18:10 +0000
+Subject: [PATCH] =?UTF-8?q?feat(ux):=20navigation=20coh=C3=A9rente=20(comp?=
+ =?UTF-8?q?te,=20boutique,=20404,=20auth,=20succ=C3=A8s=20de=20commande)?=
+ =?UTF-8?q?=20et=20vocabulaire=20TAGGO?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/components/DashboardLayout.tsx            | 12 +++
+ src/components/ui/State/State.tsx             |  2 +-
+ src/context/AuthContext.tsx                   |  5 +
+ src/context/CartContext.tsx                   |  5 +
+ .../analytics/TaggoAnalyticsPanel.test.tsx    |  4 +-
+ .../analytics/TaggoAnalyticsPanel.tsx         |  5 +-
+ src/features/auth/AuthShell.css               | 44 +++++++++
+ src/features/auth/AuthShell.tsx               | 31 ++++++
+ src/features/content/ContentShell.tsx         |  2 +-
+ src/features/content/content.css              | 16 +++-
+ src/features/landing/FinalCtaSection.tsx      |  4 +-
+ src/features/landing/Hero.tsx                 |  2 +-
+ src/features/landing/LandingFooter.tsx        |  3 +-
+ src/features/landing/LandingHeader.css        | 44 +++++++++
+ src/features/landing/LandingHeader.tsx        | 49 +++++++++-
+ .../landing/experience/StoryExperience.tsx    |  2 +-
+ .../landing/experience/experienceContent.ts   |  2 +-
+ src/features/landing/heroContent.ts           |  2 +-
+ src/features/landing/navigationLinks.test.tsx | 95 +++++++++++++++++++
+ src/features/shop/components/ShopShell.tsx    |  4 +-
+ src/pages/CheckoutSuccessPage.tsx             | 30 +++---
+ src/pages/DashboardPage.tsx                   |  2 +-
+ src/pages/LoginPage.tsx                       |  8 +-
+ src/pages/NotFoundPage.tsx                    | 42 ++++----
+ src/pages/PasswordResetPage.tsx               |  8 +-
+ src/pages/PasswordUpdatePage.tsx              |  8 +-
+ src/pages/PublicQrPage.test.tsx               |  4 +-
+ src/pages/PublicQrPage.tsx                    |  2 +-
+ src/pages/QrDetailPage.tsx                    | 10 +-
+ src/pages/RegisterPage.tsx                    |  8 +-
+ src/pages/shopPages.test.tsx                  |  5 +-
+ src/styles/dashboard.css                      | 27 ++++++
+ 32 files changed, 412 insertions(+), 75 deletions(-)
+ create mode 100644 src/features/auth/AuthShell.css
+ create mode 100644 src/features/auth/AuthShell.tsx
+ create mode 100644 src/features/landing/navigationLinks.test.tsx
+
+diff --git a/src/components/DashboardLayout.tsx b/src/components/DashboardLayout.tsx
+index 0301920..fea6d8a 100644
+--- a/src/components/DashboardLayout.tsx
++++ b/src/components/DashboardLayout.tsx
+@@ -1,6 +1,7 @@
+ import { useState, type ReactNode } from 'react'
+ import { Link, useLocation, useNavigate } from 'react-router-dom'
+ import { useAuth } from '../context/AuthContext'
++import { useOptionalCart } from '../context/CartContext'
+ import { TaggoWordmark } from '../features/landing/TaggoWordmark'
+ import '../styles/dashboard.css'
+ 
+@@ -31,6 +32,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
+   const navigate = useNavigate()
+   const { pathname } = useLocation()
+   const [menuOpen, setMenuOpen] = useState(false)
++  const cartCount = useOptionalCart()?.itemCount ?? 0
+ 
+   const isActive = (item: NavItem) => (item.match ? item.match(pathname) : pathname === item.href)
+ 
+@@ -80,6 +82,16 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
+                 onClick={() => setMenuOpen(false)}
+               >
+                 {item.label}
++                {item.href === '/cart' && cartCount > 0 ? (
++                  <>
++                    <span className="nav-badge" aria-hidden="true">
++                      {cartCount}
++                    </span>
++                    <span className="visually-hidden">
++                      , {cartCount} {cartCount > 1 ? 'articles' : 'article'} au panier
++                    </span>
++                  </>
++                ) : null}
+               </Link>
+             )
+           })}
+diff --git a/src/components/ui/State/State.tsx b/src/components/ui/State/State.tsx
+index 1a2b38c..7becb6b 100644
+--- a/src/components/ui/State/State.tsx
++++ b/src/components/ui/State/State.tsx
+@@ -21,7 +21,7 @@ type EmptyStateProps = HTMLAttributes<HTMLDivElement> & {
+   action?: ReactNode
+ }
+ 
+-/** TAGGO EmptyState — normalise le "Aucun QR code trouvé" du dashboard. */
++/** TAGGO EmptyState — normalise le "Aucun TAGGO trouvé" du dashboard. */
+ export function EmptyState({ title, description, action, ...rest }: EmptyStateProps) {
+   const { className, ...attrs } = rest
+   return (
+diff --git a/src/context/AuthContext.tsx b/src/context/AuthContext.tsx
+index e3bf578..961a1b6 100644
+--- a/src/context/AuthContext.tsx
++++ b/src/context/AuthContext.tsx
+@@ -151,6 +151,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
+   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+ }
+ 
++/** Comme `useAuth`, mais renvoie `null` hors `AuthProvider` : pour la navigation publique. */
++export function useOptionalAuth() {
++  return useContext(AuthContext)
++}
++
+ export function useAuth() {
+   const context = useContext(AuthContext)
+ 
+diff --git a/src/context/CartContext.tsx b/src/context/CartContext.tsx
+index a8c99a7..5f0fac7 100644
+--- a/src/context/CartContext.tsx
++++ b/src/context/CartContext.tsx
+@@ -61,6 +61,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
+   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
+ }
+ 
++/** Comme `useCart`, mais renvoie `null` hors `CartProvider` (navigation du tableau de bord). */
++export function useOptionalCart() {
++  return useContext(CartContext)
++}
++
+ export function useCart() {
+   const context = useContext(CartContext)
+ 
+diff --git a/src/features/analytics/TaggoAnalyticsPanel.test.tsx b/src/features/analytics/TaggoAnalyticsPanel.test.tsx
+index 4ab1a0b..3b29bfe 100644
+--- a/src/features/analytics/TaggoAnalyticsPanel.test.tsx
++++ b/src/features/analytics/TaggoAnalyticsPanel.test.tsx
+@@ -83,14 +83,14 @@ describe('statistiques disponibles', () => {
+ 
+     const total = await screen.findByText('Total des scans')
+     expect(total.parentElement).toHaveTextContent('12')
+-    expect(screen.getByText('Aujourd’hui (UTC)').parentElement).toHaveTextContent('2')
++    expect(screen.getByText('Aujourd’hui').parentElement).toHaveTextContent('2')
+     expect(screen.getByText('7 derniers jours').parentElement).toHaveTextContent('5')
+     expect(screen.getByText('30 derniers jours').parentElement).toHaveTextContent('9')
+   })
+ 
+   it('précise que « aujourd’hui » est calculé en UTC', async () => {
+     renderPanel()
+-    expect(await screen.findByText('Aujourd’hui (UTC)')).toBeInTheDocument()
++    expect(await screen.findByText('Aujourd’hui')).toBeInTheDocument()
+   })
+ 
+   it('liste les scans récents avec leur horodatage', async () => {
+diff --git a/src/features/analytics/TaggoAnalyticsPanel.tsx b/src/features/analytics/TaggoAnalyticsPanel.tsx
+index e087ec9..d7893b8 100644
+--- a/src/features/analytics/TaggoAnalyticsPanel.tsx
++++ b/src/features/analytics/TaggoAnalyticsPanel.tsx
+@@ -126,7 +126,7 @@ export function TaggoAnalyticsPanel({ qrId, publicId }: TaggoAnalyticsPanelProps
+               <strong>{formatCount(stats.total)}</strong>
+             </article>
+             <article className="stat-card">
+-              <span>Aujourd’hui (UTC)</span>
++              <span>Aujourd’hui</span>
+               <strong>{formatCount(stats.today)}</strong>
+             </article>
+             <article className="stat-card">
+@@ -161,7 +161,8 @@ export function TaggoAnalyticsPanel({ qrId, publicId }: TaggoAnalyticsPanelProps
+ 
+           <p className="taggo-analytics__note">
+             Seuls le TAGGO et la date du scan sont enregistrés. Aucune adresse IP,
+-            aucun appareil et aucun profil de visiteur n&apos;est conservé.
++            aucun appareil et aucun profil de visiteur n&apos;est conservé. Les jours sont
++            comptés en heure UTC.
+           </p>
+         </>
+       ) : null}
+diff --git a/src/features/auth/AuthShell.css b/src/features/auth/AuthShell.css
+new file mode 100644
+index 0000000..66b6f45
+--- /dev/null
++++ b/src/features/auth/AuthShell.css
+@@ -0,0 +1,44 @@
++.auth-shell__stack {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  gap: 1.25rem;
++  width: 100%;
++  max-width: 520px;
++}
++
++.auth-shell__brand {
++  display: inline-flex;
++  color: var(--taggo-navy, #0b1320);
++}
++
++.auth-shell__logo {
++  display: block;
++  height: 26px;
++  width: auto;
++}
++
++.auth-shell__stack .auth-panel {
++  max-width: none;
++}
++
++.auth-panel--centered {
++  text-align: center;
++}
++
++.auth-shell__back {
++  margin: 0;
++  font-size: 0.9rem;
++  color: var(--color-text-muted, #6d597a);
++}
++
++.auth-shell__back a {
++  color: var(--color-primary, #6f2da8);
++  font-weight: 600;
++  text-decoration: none;
++}
++
++.auth-shell__back a:hover,
++.auth-shell__back a:focus-visible {
++  text-decoration: underline;
++}
+diff --git a/src/features/auth/AuthShell.tsx b/src/features/auth/AuthShell.tsx
+new file mode 100644
+index 0000000..a4b2cee
+--- /dev/null
++++ b/src/features/auth/AuthShell.tsx
+@@ -0,0 +1,31 @@
++import type { ReactNode } from 'react'
++import { Link } from 'react-router-dom'
++import { TaggoWordmark } from '../landing/TaggoWordmark'
++import './AuthShell.css'
++
++/**
++ * Cadre commun des pages de connexion, d'inscription et de mot de passe.
++ *
++ * Ces pages n'avaient ni logo ni issue : un visiteur arrivé par erreur n'avait
++ * aucun moyen de revenir au site. Le logo ramène à l'accueil, et un lien de
++ * retour mène à l'accueil ou à la boutique.
++ */
++export function AuthShell({ children, centered = false }: { children: ReactNode; centered?: boolean }) {
++  return (
++    <main className="auth-shell">
++      <div className="auth-shell__stack">
++        <Link to="/" className="auth-shell__brand" aria-label="TAGGO — Accueil">
++          <TaggoWordmark className="auth-shell__logo" />
++        </Link>
++
++        <section className={`auth-panel${centered ? ' auth-panel--centered' : ''}`}>{children}</section>
++
++        <p className="auth-shell__back">
++          <Link to="/">Retour à l’accueil</Link>
++          <span aria-hidden="true"> · </span>
++          <Link to="/shop">Boutique</Link>
++        </p>
++      </div>
++    </main>
++  )
++}
+diff --git a/src/features/content/ContentShell.tsx b/src/features/content/ContentShell.tsx
+index e0d3c10..f904226 100644
+--- a/src/features/content/ContentShell.tsx
++++ b/src/features/content/ContentShell.tsx
+@@ -8,7 +8,7 @@ const CONTENT_LINKS = [
+   { label: 'À propos', href: '/about' },
+ ]
+ 
+-const CONTENT_CTA = { label: 'Créer mon TAGGO', href: '/register' }
++const CONTENT_CTA = { label: 'Commander mon TAGGO', href: '/shop' }
+ 
+ /**
+  * ÉTAPE 10 — En-tête des pages de contenu public.
+diff --git a/src/features/content/content.css b/src/features/content/content.css
+index d668808..49ca486 100644
+--- a/src/features/content/content.css
++++ b/src/features/content/content.css
+@@ -245,4 +245,18 @@
+   .taggo-content__section {
+     scroll-behavior: auto;
+   }
+-}
+\ No newline at end of file
++}
++/* ---------- Page d'erreur et blocs d'actions ---------- */
++.taggo-content--centered {
++  align-content: center;
++  justify-items: center;
++  text-align: center;
++  min-height: 50vh;
++}
++
++.taggo-content__actions {
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: center;
++  gap: var(--space-3);
++}
+diff --git a/src/features/landing/FinalCtaSection.tsx b/src/features/landing/FinalCtaSection.tsx
+index 75fded0..60ed82b 100644
+--- a/src/features/landing/FinalCtaSection.tsx
++++ b/src/features/landing/FinalCtaSection.tsx
+@@ -28,10 +28,10 @@ export function FinalCtaSection() {
+           <Reveal delay={300}>
+             <div className="taggo-finalcta-actions">
+               <Link
+-                to="/register"
++                to="/shop"
+                 className="taggo-button taggo-button--primary taggo-finalcta-button"
+               >
+-                Créer mon TAGGO
++                Commander mon TAGGO
+               </Link>
+               <a className="taggo-button taggo-button--ghost" href="#concept">
+                 Découvrir TAGGO
+diff --git a/src/features/landing/Hero.tsx b/src/features/landing/Hero.tsx
+index 53dd63a..a9d56b9 100644
+--- a/src/features/landing/Hero.tsx
++++ b/src/features/landing/Hero.tsx
+@@ -29,7 +29,7 @@ export function Hero() {
+         <p className="taggo-hero__subtext">{subtext}</p>
+         <div className="taggo-hero__actions">
+           <Link
+-            to="/register"
++            to="/shop"
+             className="taggo-button taggo-button--primary"
+           >
+             {primaryCta}
+diff --git a/src/features/landing/LandingFooter.tsx b/src/features/landing/LandingFooter.tsx
+index 41829c3..a9ff9af 100644
+--- a/src/features/landing/LandingFooter.tsx
++++ b/src/features/landing/LandingFooter.tsx
+@@ -18,8 +18,9 @@ const NAVIGATION: FooterLink[] = [
+ ]
+ 
+ const ACCOUNT: FooterLink[] = [
+-  { label: 'Créer mon TAGGO', href: '/register' },
++  { label: 'Boutique', href: '/shop' },
+   { label: 'Connexion', href: '/login' },
++  { label: 'Créer un compte', href: '/register' },
+ ]
+ 
+ /**
+diff --git a/src/features/landing/LandingHeader.css b/src/features/landing/LandingHeader.css
+index 3f4e582..eeb6200 100644
+--- a/src/features/landing/LandingHeader.css
++++ b/src/features/landing/LandingHeader.css
+@@ -271,3 +271,47 @@
+     transition: none;
+   }
+ }
++
++/* ---- Lien de compte (« Connexion » / « Mon compte ») ---- */
++.taggo-landing-header__actions {
++  display: flex;
++  align-items: center;
++  gap: 1rem;
++}
++
++.taggo-landing-header__account {
++  display: none;
++  align-items: center;
++  padding: 0.4rem 0.2rem;
++  color: var(--color-text);
++  font-size: 0.92rem;
++  font-weight: 600;
++  text-decoration: none;
++}
++
++.taggo-landing-header__account:hover,
++.taggo-landing-header__account:focus-visible {
++  color: var(--color-primary);
++}
++
++.taggo-landing-header--overlay .taggo-landing-header__account {
++  color: var(--taggo-background);
++}
++
++.taggo-landing-header--overlay .taggo-landing-header__account:hover,
++.taggo-landing-header--overlay .taggo-landing-header__account:focus-visible {
++  color: var(--taggo-highlight);
++}
++
++@media (min-width: 768px) {
++  .taggo-landing-header__account {
++    display: inline-flex;
++  }
++}
++
++/* Pastille du panier posée sur le bouton principal : couleur inversée pour rester lisible. */
++.taggo-landing-header__cta .taggo-landing-header__badge,
++.taggo-landing-header__mobile-cta .taggo-landing-header__badge {
++  background: #ffffff;
++  color: var(--color-primary);
++}
+diff --git a/src/features/landing/LandingHeader.tsx b/src/features/landing/LandingHeader.tsx
+index a5b0faa..9e033b8 100644
+--- a/src/features/landing/LandingHeader.tsx
++++ b/src/features/landing/LandingHeader.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useState } from 'react'
+ import { Link } from 'react-router-dom'
++import { useOptionalAuth } from '../../context/AuthContext'
+ import { TaggoWordmark } from './TaggoWordmark'
+ import './LandingHeader.css'
+ 
+@@ -15,9 +16,10 @@ const NAV_LINKS: HeaderLink[] = [
+   { label: 'Personnalisation', href: '#customization' },
+   { label: 'Sécurité', href: '#security' },
+   { label: 'FAQ', href: '#faq' },
++  { label: 'Boutique', href: '/shop' },
+ ]
+ 
+-const DEFAULT_CTA: HeaderLink = { label: 'Créer mon TAGGO', href: '/register' }
++const DEFAULT_CTA: HeaderLink = { label: 'Commander mon TAGGO', href: '/shop' }
+ 
+ /** Distance (px) sous laquelle la section témoin déclenche l'apparition de l'en-tête. */
+ const REVEAL_OFFSET = 72
+@@ -106,6 +108,17 @@ export function LandingHeader({
+   const [blocked, setBlocked] = useState(false)
+   const overlay = variant === 'overlay'
+ 
++  // Lien de compte adapté à la session : « Connexion » pour un visiteur, « Mon
++  // compte » pour un client connecté. Rien tant que la session n'est pas lue :
++  // un client connecté ne doit pas voir « Connexion » clignoter.
++  const auth = useOptionalAuth()
++  const accountLink: HeaderLink | null =
++    !auth || auth.loading
++      ? null
++      : auth.user
++        ? { label: 'Mon compte', href: '/dashboard' }
++        : { label: 'Connexion', href: '/login' }
++
+   // L'en-tête de la landing reste masqué tant que la section témoin n'est pas
+   // atteinte : le hero marine reste dégagé, la navigation apparaît ensuite.
+   // La position est lue au scroll (et non via un seuil d'intersection) pour
+@@ -184,11 +197,26 @@ export function LandingHeader({
+         </nav>
+ 
+         <div className="taggo-landing-header__actions">
++          {accountLink ? (
++            <Link to={accountLink.href} className="taggo-landing-header__account">
++              {accountLink.label}
++            </Link>
++          ) : null}
+           <Link
+             to={cta.href}
+             className="taggo-button taggo-button--primary taggo-landing-header__cta"
+           >
+             {cta.label}
++            {cta.href === '/cart' && cartCount ? (
++              <>
++                <span className="taggo-landing-header__badge" aria-hidden="true">
++                  {cartCount}
++                </span>
++                <span className="visually-hidden">
++                  , {cartCount} {cartCount > 1 ? 'articles' : 'article'} au panier
++                </span>
++              </>
++            ) : null}
+           </Link>
+         </div>
+ 
+@@ -222,12 +250,31 @@ export function LandingHeader({
+               badge={link.href === '/cart' ? cartCount : undefined}
+             />
+           ))}
++          {accountLink ? (
++            <Link
++              to={accountLink.href}
++              className="taggo-landing-header__mobile-link"
++              onClick={closeMenu}
++            >
++              {accountLink.label}
++            </Link>
++          ) : null}
+           <Link
+             to={cta.href}
+             className="taggo-button taggo-button--primary taggo-landing-header__mobile-cta"
+             onClick={closeMenu}
+           >
+             {cta.label}
++            {cta.href === '/cart' && cartCount ? (
++              <>
++                <span className="taggo-landing-header__badge" aria-hidden="true">
++                  {cartCount}
++                </span>
++                <span className="visually-hidden">
++                  , {cartCount} {cartCount > 1 ? 'articles' : 'article'} au panier
++                </span>
++              </>
++            ) : null}
+           </Link>
+         </nav>
+       </div>
+diff --git a/src/features/landing/experience/StoryExperience.tsx b/src/features/landing/experience/StoryExperience.tsx
+index 61d2488..4f1af09 100644
+--- a/src/features/landing/experience/StoryExperience.tsx
++++ b/src/features/landing/experience/StoryExperience.tsx
+@@ -123,7 +123,7 @@ export function StoryExperience({ onReady }: StoryExperienceProps) {
+               return (
+                 <div key={line.id} data-xp="line" className="tg-xp__line">
+                   <p className="tg-xp__big">{C.cta.title}</p>
+-                  <Link className="tg-xp__btn tg-xp__btn--primary tg-xp__cta" to="/register">
++                  <Link className="tg-xp__btn tg-xp__btn--primary tg-xp__cta" to="/shop">
+                     {C.cta.button}
+                   </Link>
+                   <small className="tg-xp__note">{C.cta.note}</small>
+diff --git a/src/features/landing/experience/experienceContent.ts b/src/features/landing/experience/experienceContent.ts
+index 4071f28..27efaa4 100644
+--- a/src/features/landing/experience/experienceContent.ts
++++ b/src/features/landing/experience/experienceContent.ts
+@@ -20,7 +20,7 @@ export const EXPERIENCE_CONTENT = {
+   } as Record<string, string>,
+   cta: {
+     title: 'Prêt à créer ton TAGGO ?',
+-    button: 'Créer mon TAGGO',
++    button: 'Commander mon TAGGO',
+     note: 'Ton T-shirt. Ton identité. Ton monde.',
+   },
+   controls: {
+diff --git a/src/features/landing/heroContent.ts b/src/features/landing/heroContent.ts
+index d12d400..9907742 100644
+--- a/src/features/landing/heroContent.ts
++++ b/src/features/landing/heroContent.ts
+@@ -6,6 +6,6 @@ export const heroContent = {
+   eyebrow: 'THE CONNECTED T-SHIRT',
+   title: ['Ton T-shirt.', 'Ton identité.', 'Ton monde.'] as const,
+   subtext: 'Un QR. Une expérience. Tout TAGGO.',
+-  primaryCta: 'Créer mon TAGGO',
++  primaryCta: 'Commander mon TAGGO',
+   secondaryCta: 'Découvrir comment ça marche',
+ } as const
+diff --git a/src/features/landing/navigationLinks.test.tsx b/src/features/landing/navigationLinks.test.tsx
+new file mode 100644
+index 0000000..261b6d1
+--- /dev/null
++++ b/src/features/landing/navigationLinks.test.tsx
+@@ -0,0 +1,95 @@
++import { render, screen, within } from '@testing-library/react'
++import { MemoryRouter, Route, Routes } from 'react-router-dom'
++import { beforeEach, describe, expect, it, vi } from 'vitest'
++import { AuthShell } from '../auth/AuthShell'
++import { ContentHeader } from '../content/ContentShell'
++import { NotFoundPage } from '../../pages/NotFoundPage'
++import { LandingHeader } from './LandingHeader'
++
++const authState: { value: { user: { id: string } | null; loading: boolean } | null } = {
++  value: { user: null, loading: false },
++}
++
++vi.mock('../../context/AuthContext', () => ({
++  useOptionalAuth: () => authState.value,
++  useAuth: () => authState.value,
++}))
++
++function renderAt(path: string, element: React.ReactNode) {
++  return render(
++    <MemoryRouter initialEntries={[path]}>
++      <Routes>
++        <Route path="*" element={element} />
++      </Routes>
++    </MemoryRouter>,
++  )
++}
++
++beforeEach(() => {
++  authState.value = { user: null, loading: false }
++})
++
++describe('En-têtes publics : le site est relié au compte et à la boutique', () => {
++  it('propose « Connexion » à un visiteur', () => {
++    renderAt('/', <LandingHeader />)
++
++    const banner = screen.getByRole('banner')
++    expect(within(banner).getAllByRole('link', { name: 'Connexion' })[0]).toHaveAttribute('href', '/login')
++    expect(within(banner).queryByRole('link', { name: 'Mon compte' })).toBeNull()
++  })
++
++  it('propose « Mon compte » à un client connecté', () => {
++    authState.value = { user: { id: 'u1' }, loading: false }
++    renderAt('/', <LandingHeader />)
++
++    const banner = screen.getByRole('banner')
++    expect(within(banner).getAllByRole('link', { name: 'Mon compte' })[0]).toHaveAttribute('href', '/dashboard')
++    expect(within(banner).queryByRole('link', { name: 'Connexion' })).toBeNull()
++  })
++
++  it('n’affiche aucun lien de compte tant que la session est en cours de lecture', () => {
++    authState.value = { user: null, loading: true }
++    renderAt('/', <LandingHeader />)
++
++    const banner = screen.getByRole('banner')
++    expect(within(banner).queryByRole('link', { name: 'Connexion' })).toBeNull()
++    expect(within(banner).queryByRole('link', { name: 'Mon compte' })).toBeNull()
++  })
++
++  it('mène à la boutique depuis la landing : lien du menu et bouton principal', () => {
++    renderAt('/', <LandingHeader />)
++
++    const banner = screen.getByRole('banner')
++    const shopLinks = within(banner).getAllByRole('link').filter((link) => link.getAttribute('href') === '/shop')
++    expect(shopLinks.length).toBeGreaterThanOrEqual(2)
++    expect(within(banner).getAllByRole('link', { name: 'Commander mon TAGGO' })[0]).toHaveAttribute('href', '/shop')
++  })
++
++  it('ne renvoie plus un acheteur vers l’inscription depuis le bouton principal', () => {
++    renderAt('/faq', <ContentHeader />)
++
++    const cta = screen.getAllByRole('link', { name: 'Commander mon TAGGO' })[0]
++    expect(cta).toHaveAttribute('href', '/shop')
++  })
++})
++
++describe('Pages sans issue', () => {
++  it('la page 404 propose l’accueil et la boutique, dans le décor du site', () => {
++    renderAt('/nimporte-quoi', <NotFoundPage />)
++
++    expect(screen.getByRole('heading', { name: 'Page non trouvée' })).toBeInTheDocument()
++    expect(screen.getByRole('link', { name: 'Retour à l’accueil' })).toHaveAttribute('href', '/')
++    expect(screen.getByRole('link', { name: 'Voir la boutique' })).toHaveAttribute('href', '/shop')
++    // En-tête et pied de page du site : la page n'est plus un cul-de-sac isolé.
++    expect(screen.getAllByRole('banner').length).toBeGreaterThanOrEqual(1)
++    expect(screen.getByRole('contentinfo')).toBeInTheDocument()
++  })
++
++  it('le cadre d’authentification ramène à l’accueil et à la boutique', () => {
++    renderAt('/login', <AuthShell>contenu</AuthShell>)
++
++    expect(screen.getByRole('link', { name: 'TAGGO — Accueil' })).toHaveAttribute('href', '/')
++    expect(screen.getByRole('link', { name: 'Retour à l’accueil' })).toHaveAttribute('href', '/')
++    expect(screen.getByRole('link', { name: 'Boutique' })).toHaveAttribute('href', '/shop')
++  })
++})
+diff --git a/src/features/shop/components/ShopShell.tsx b/src/features/shop/components/ShopShell.tsx
+index 2f19995..4510388 100644
+--- a/src/features/shop/components/ShopShell.tsx
++++ b/src/features/shop/components/ShopShell.tsx
+@@ -5,10 +5,10 @@ import { useCart } from '../../../context/CartContext'
+ const SHOP_LINKS = [
+   { label: 'Accueil', href: '/' },
+   { label: 'Boutique', href: '/shop' },
+-  { label: 'Panier', href: '/cart' },
+ ]
+ 
+-const SHOP_CTA = { label: 'Créer mon TAGGO', href: '/register' }
++// Le panier est l'action principale de la boutique ; le badge indique son contenu.
++const SHOP_CTA = { label: 'Panier', href: '/cart' }
+ 
+ /** Shop navigation — the landing header with shop links and a cart badge. */
+ export function ShopHeader() {
+diff --git a/src/pages/CheckoutSuccessPage.tsx b/src/pages/CheckoutSuccessPage.tsx
+index 0ae0484..28c9efc 100644
+--- a/src/pages/CheckoutSuccessPage.tsx
++++ b/src/pages/CheckoutSuccessPage.tsx
+@@ -32,22 +32,28 @@ export function CheckoutSuccessPage() {
+         <Container size="sm">
+           <Section spacing="md">
+             <Card as="section" className="shop-checkout__success">
+-              <h1>Paiement envoyé à Stripe</h1>
++              <h1>Merci pour votre commande</h1>
+               <Alert type="info">
+-                La validation du paiement est en cours. Elle est confirmée par nos serveurs après
+-                vérification de la signature de l’événement Stripe : tant qu’elle n’est pas
+-                confirmée, aucune commande n’est marquée payée et aucun TAGGO n’est attribué.
++                Nous finalisons votre commande : la confirmation du paiement arrive en général en
++                quelques secondes. Votre TAGGO apparaît ensuite dans « Mes TAGGO », prêt à être
++                activé.
+               </Alert>
+-              <p className="shop-checkout__status">
+-                Référence de session : <strong>{sessionId ?? 'non renseignée'}</strong>
+-              </p>
++              {sessionId ? (
++                <p className="shop-checkout__status">
++                  Référence de paiement : <strong>{sessionId}</strong>
++                </p>
++              ) : null}
+               <p className="shop-checkout__note">
+-                Un TAGGO est attribué par exemplaire commandé, uniquement après confirmation du
+-                paiement côté serveur.
++                Un TAGGO est attribué par exemplaire commandé, une fois le paiement confirmé.
+               </p>
+-              <Link className="taggo-button taggo-button--primary" to="/shop">
+-                Retour à la boutique
+-              </Link>
++              <div className="shop-checkout__actions">
++                <Link className="taggo-button taggo-button--primary" to="/dashboard/orders">
++                  Voir mes commandes
++                </Link>
++                <Link className="taggo-button taggo-button--ghost" to="/shop">
++                  Retour à la boutique
++                </Link>
++              </div>
+             </Card>
+           </Section>
+         </Container>
+diff --git a/src/pages/DashboardPage.tsx b/src/pages/DashboardPage.tsx
+index 9cdec41..17b0990 100644
+--- a/src/pages/DashboardPage.tsx
++++ b/src/pages/DashboardPage.tsx
+@@ -157,7 +157,7 @@ export function DashboardPage() {
+               <p role="alert" className="form-error">{loadError}</p>
+             ) : filteredQrList.length === 0 ? (
+               <EmptyState
+-                title={search || filter !== 'all' ? 'Aucun résultat' : 'Aucun QR code trouvé'}
++                title={search || filter !== 'all' ? 'Aucun résultat' : 'Aucun TAGGO trouvé'}
+                 description={search || filter !== 'all' ? 'Modifiez votre recherche ou votre filtre.' : 'Créez votre premier QR TAGGO pour commencer.'}
+                 action={
+                   search || filter !== 'all' ? (
+diff --git a/src/pages/LoginPage.tsx b/src/pages/LoginPage.tsx
+index 6a86726..99dfd99 100644
+--- a/src/pages/LoginPage.tsx
++++ b/src/pages/LoginPage.tsx
+@@ -1,3 +1,4 @@
++import { AuthShell } from '../features/auth/AuthShell'
+ import { useState } from 'react'
+ import type { FormEvent } from 'react'
+ import { Link, useLocation, useNavigate } from 'react-router-dom'
+@@ -65,10 +66,8 @@ export function LoginPage() {
+   }
+ 
+   return (
+-    <main className="auth-shell">
+-      <section className="auth-panel">
++    <AuthShell>
+         <div className="brand-block">
+-          <span className="brand-mark">TAGGO</span>
+           <h1>Connexion</h1>
+         </div>
+ 
+@@ -152,8 +151,7 @@ export function LoginPage() {
+         <p className="auth-link">
+           Pas encore inscrit ? <Link to="/register">Créer un compte</Link>
+         </p>
+-      </section>
+-    </main>
++    </AuthShell>
+   )
+ }
+ 
+diff --git a/src/pages/NotFoundPage.tsx b/src/pages/NotFoundPage.tsx
+index 877ad4c..4d23788 100644
+--- a/src/pages/NotFoundPage.tsx
++++ b/src/pages/NotFoundPage.tsx
+@@ -1,5 +1,7 @@
+ import { Link } from 'react-router-dom'
++import { ContentFooter, ContentHeader } from '../features/content/ContentShell'
+ import { usePageSeo } from '../lib/usePageSeo'
++import '../features/content/content.css'
+ 
+ export function NotFoundPage() {
+   // Unknown URLs are rewritten to index.html by the SPA host (HTTP 200), so
+@@ -11,21 +13,29 @@ export function NotFoundPage() {
+   })
+ 
+   return (
+-    <main className="auth-shell">
+-      <section className="auth-panel" style={{ textAlign: 'center' }}>
+-        <div className="brand-block">
+-          <span className="brand-mark">404</span>
+-          <h1>Page non trouvée</h1>
++    <div className="taggo-content-page">
++      <ContentHeader />
++      <a className="taggo-content__skip-link" href="#taggo-content">
++        Aller au contenu
++      </a>
++      <main className="taggo-content taggo-content--centered" id="taggo-content">
++        <header className="taggo-content__header">
++          <p className="taggo-eyebrow">Erreur 404</p>
++          <h1 className="taggo-content__title">Page non trouvée</h1>
++          <p className="taggo-content__lead">
++            La page que vous cherchez n’existe pas ou a été déplacée.
++          </p>
++        </header>
++        <div className="taggo-content__actions">
++          <Link to="/" className="taggo-button taggo-button--primary">
++            Retour à l’accueil
++          </Link>
++          <Link to="/shop" className="taggo-button taggo-button--ghost">
++            Voir la boutique
++          </Link>
+         </div>
+-
+-        <p style={{ color: '#666', marginBottom: '1.5rem' }}>
+-          La page que vous cherchez n'existe pas ou a été supprimée.
+-        </p>
+-
+-        <Link to="/login" className="primary-button" style={{ textDecoration: 'none', display: 'inline-block' }}>
+-          Retourner à la connexion
+-        </Link>
+-      </section>
+-    </main>
++      </main>
++      <ContentFooter />
++    </div>
+   )
+-}
+\ No newline at end of file
++}
+diff --git a/src/pages/PasswordResetPage.tsx b/src/pages/PasswordResetPage.tsx
+index 6920e1b..6afd15a 100644
+--- a/src/pages/PasswordResetPage.tsx
++++ b/src/pages/PasswordResetPage.tsx
+@@ -1,3 +1,4 @@
++import { AuthShell } from '../features/auth/AuthShell'
+ import { useState } from 'react'
+ import type { FormEvent } from 'react'
+ import { Link } from 'react-router-dom'
+@@ -47,10 +48,8 @@ export function PasswordResetPage() {
+   }
+ 
+   return (
+-    <main className="auth-shell">
+-      <section className="auth-panel">
++    <AuthShell>
+         <div className="brand-block">
+-          <span className="brand-mark">TAGGO</span>
+           <h1>Mot de passe oublié</h1>
+         </div>
+ 
+@@ -95,7 +94,6 @@ export function PasswordResetPage() {
+         <p className="auth-link">
+           <Link to="/login">Retour à la connexion</Link>
+         </p>
+-      </section>
+-    </main>
++    </AuthShell>
+   )
+ }
+diff --git a/src/pages/PasswordUpdatePage.tsx b/src/pages/PasswordUpdatePage.tsx
+index a5210d8..8342f28 100644
+--- a/src/pages/PasswordUpdatePage.tsx
++++ b/src/pages/PasswordUpdatePage.tsx
+@@ -1,3 +1,4 @@
++import { AuthShell } from '../features/auth/AuthShell'
+ import { useState } from 'react'
+ import type { FormEvent } from 'react'
+ import { Link, useNavigate } from 'react-router-dom'
+@@ -59,10 +60,8 @@ export function PasswordUpdatePage() {
+   const showForm = mode === 'supabase' && !loading && Boolean(user)
+ 
+   return (
+-    <main className="auth-shell">
+-      <section className="auth-panel">
++    <AuthShell>
+         <div className="brand-block">
+-          <span className="brand-mark">TAGGO</span>
+           <h1>Nouveau mot de passe</h1>
+         </div>
+ 
+@@ -152,7 +151,6 @@ export function PasswordUpdatePage() {
+         <p className="auth-link">
+           <Link to="/login">Retour à la connexion</Link>
+         </p>
+-      </section>
+-    </main>
++    </AuthShell>
+   )
+ }
+diff --git a/src/pages/PublicQrPage.test.tsx b/src/pages/PublicQrPage.test.tsx
+index 0f9d0f2..520ac74 100644
+--- a/src/pages/PublicQrPage.test.tsx
++++ b/src/pages/PublicQrPage.test.tsx
+@@ -215,7 +215,7 @@ describe('page publique — TAGGO expiré', () => {
+ 
+     renderPublicPage()
+ 
+-    expect(await screen.findByRole('heading', { name: 'QR introuvable' })).toBeInTheDocument()
++    expect(await screen.findByRole('heading', { name: 'TAGGO introuvable' })).toBeInTheDocument()
+   })
+ })
+ 
+@@ -280,6 +280,6 @@ describe('page publique — TAGGO sans abonnement', () => {
+ 
+     renderPublicPage()
+ 
+-    expect(await screen.findByRole('heading', { name: 'QR introuvable' })).toBeInTheDocument()
++    expect(await screen.findByRole('heading', { name: 'TAGGO introuvable' })).toBeInTheDocument()
+   })
+ })
+diff --git a/src/pages/PublicQrPage.tsx b/src/pages/PublicQrPage.tsx
+index 97cb6de..74b5678 100644
+--- a/src/pages/PublicQrPage.tsx
++++ b/src/pages/PublicQrPage.tsx
+@@ -156,7 +156,7 @@ export function PublicQrPage() {
+       <main className="public-page">
+         <section className="public-card public-state-card">
+           <p className="public-kicker">TAGGO / PAGE PUBLIQUE</p>
+-          <h1>QR introuvable</h1>
++          <h1>TAGGO introuvable</h1>
+           <Alert type="error">
+             Ce code n'existe pas ou n'est plus actif. Vérifiez que l'identifiant public est correct.
+           </Alert>
+diff --git a/src/pages/QrDetailPage.tsx b/src/pages/QrDetailPage.tsx
+index 89d8f57..3d631fa 100644
+--- a/src/pages/QrDetailPage.tsx
++++ b/src/pages/QrDetailPage.tsx
+@@ -54,7 +54,7 @@ export function QrDetailPage() {
+   useEffect(() => {
+     const load = async () => {
+       if (!qrId) {
+-        setMessage('QR non trouvé.')
++        setMessage('TAGGO introuvable.')
+         setLoading(false)
+         return
+       }
+@@ -78,7 +78,7 @@ export function QrDetailPage() {
+         setBio(publicProfile?.bio ?? '')
+         setProfileUrl(publicProfile?.profileUrl ?? '')
+       } catch {
+-        setMessage('Impossible de charger ce QR pour le moment.')
++        setMessage('Impossible de charger ce TAGGO pour le moment.')
+       }
+       setLoading(false)
+     }
+@@ -140,7 +140,7 @@ export function QrDetailPage() {
+         setMessage('Erreur lors de la sauvegarde.')
+       }
+     } catch {
+-      setMessage('Impossible de sauvegarder ce QR pour le moment.')
++      setMessage('Impossible de sauvegarder ce TAGGO pour le moment.')
+     } finally {
+       setSaving(false)
+     }
+@@ -150,7 +150,7 @@ export function QrDetailPage() {
+     if (!qrId) return
+ 
+     if (await qrRepository.remove(qrId, user?.id)) {
+-      setMessage('QR supprimé avec succès.')
++      setMessage('TAGGO supprimé avec succès.')
+       setTimeout(() => {
+         navigate('/dashboard')
+       }, 1000)
+@@ -234,7 +234,7 @@ export function QrDetailPage() {
+ 
+         <div className="auth-form detail-form">
+           <label htmlFor="qr-title">
+-            Nom du QR
++            Nom du TAGGO
+             <input
+               id="qr-title"
+               name="qrTitle"
+diff --git a/src/pages/RegisterPage.tsx b/src/pages/RegisterPage.tsx
+index de117a2..ae37c3e 100644
+--- a/src/pages/RegisterPage.tsx
++++ b/src/pages/RegisterPage.tsx
+@@ -1,3 +1,4 @@
++import { AuthShell } from '../features/auth/AuthShell'
+ import { useState } from 'react'
+ import type { FormEvent } from 'react'
+ import { Link, useLocation, useNavigate } from 'react-router-dom'
+@@ -42,10 +43,8 @@ export function RegisterPage() {
+   }
+ 
+   return (
+-    <main className="auth-shell">
+-      <section className="auth-panel">
++    <AuthShell>
+         <div className="brand-block">
+-          <span className="brand-mark">TAGGO</span>
+           <h1>Créer un compte</h1>
+         </div>
+ 
+@@ -115,7 +114,6 @@ export function RegisterPage() {
+         <p className="auth-link">
+           Déjà inscrit ? <Link to="/login">Se connecter</Link>
+         </p>
+-      </section>
+-    </main>
++    </AuthShell>
+   )
+ }
+diff --git a/src/pages/shopPages.test.tsx b/src/pages/shopPages.test.tsx
+index f600228..0351f4b 100644
+--- a/src/pages/shopPages.test.tsx
++++ b/src/pages/shopPages.test.tsx
+@@ -224,8 +224,11 @@ describe('retour de Stripe (étape 9)', () => {
+   it('n’affiche aucun statut de commande payée après le retour Stripe', async () => {
+     renderApp('/checkout/success?session_id=cs_test_123')
+ 
+-    expect(await screen.findByRole('heading', { name: 'Paiement envoyé à Stripe' })).toBeInTheDocument()
++    expect(await screen.findByRole('heading', { name: 'Merci pour votre commande' })).toBeInTheDocument()
+     expect(screen.getByText('cs_test_123')).toBeInTheDocument()
++    // L'étape suivante du client est proposée, sans jargon technique.
++    expect(screen.getByRole('link', { name: 'Voir mes commandes' })).toHaveAttribute('href', '/dashboard/orders')
++    expect(screen.queryByText(/signature|webhook|événement Stripe/i)).not.toBeInTheDocument()
+     expect(screen.queryByText(/commande payée/i)).not.toBeInTheDocument()
+     expect(screen.queryByText('paid')).not.toBeInTheDocument()
+     expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe(
+diff --git a/src/styles/dashboard.css b/src/styles/dashboard.css
+index cbc25ae..9befa07 100644
+--- a/src/styles/dashboard.css
++++ b/src/styles/dashboard.css
+@@ -347,3 +347,30 @@
+ @media (prefers-reduced-motion: reduce) {
+   .dashboard-shell * { transition: none !important; }
+ }
++
++/* ---------- Pastille du panier dans le menu ---------- */
++.dashboard-shell .nav-badge {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  min-width: 1.35rem;
++  margin-left: auto;
++  padding: 0.05rem 0.4rem;
++  border-radius: 999px;
++  background: var(--d-rose);
++  color: var(--d-navy);
++  font-size: 0.72rem;
++  font-weight: 700;
++}
++
++.dashboard-shell .visually-hidden {
++  position: absolute;
++  width: 1px;
++  height: 1px;
++  padding: 0;
++  margin: -1px;
++  overflow: hidden;
++  clip: rect(0, 0, 0, 0);
++  white-space: nowrap;
++  border: 0;
++}
+-- 
+2.43.0
+

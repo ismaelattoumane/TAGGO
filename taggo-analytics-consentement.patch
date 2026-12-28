@@ -1,0 +1,417 @@
+From 4d1c197785b7c600c8f68da20d7dca1e519274d8 Mon Sep 17 00:00:00 2001
+From: ismadvl-fr <contact@ismadvl.fr>
+Date: Sat, 19 Dec 2026 09:47:04 +0000
+Subject: [PATCH] =?UTF-8?q?feat(cookies):=20Google=20Analytics=20charg?=
+ =?UTF-8?q?=C3=A9=20seulement=20apr=C3=A8s=20consentement,=20en=20producti?=
+ =?UTF-8?q?on=20uniquement?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ index.html                                   |  9 ----
+ src/config/business.ts                       |  2 +-
+ src/content/legal/cookies.ts                 | 27 ++++++-----
+ src/content/legal/privacy.ts                 |  4 +-
+ src/features/cookies/CookieConsent.tsx       | 16 +++----
+ src/features/cookies/cookieConsent.test.tsx  | 13 ++----
+ src/features/cookies/cookieConsentState.ts   |  5 +-
+ src/features/cookies/googleAnalytics.test.ts | 31 +++++++++++++
+ src/features/cookies/googleAnalytics.ts      | 49 ++++++++++++++++++++
+ src/main.tsx                                 |  8 ++++
+ src/pages/publicPages.test.tsx               |  9 ++--
+ 11 files changed, 123 insertions(+), 50 deletions(-)
+ create mode 100644 src/features/cookies/googleAnalytics.test.ts
+ create mode 100644 src/features/cookies/googleAnalytics.ts
+
+diff --git a/index.html b/index.html
+index b2b043c..99500b3 100644
+--- a/index.html
++++ b/index.html
+@@ -1,15 +1,6 @@
+ <!doctype html>
+ <html lang="fr">
+   <head>
+-    <!-- Google tag (gtag.js) -->
+-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-TZE5MS3M34"></script>
+-    <script>
+-      window.dataLayer = window.dataLayer || [];
+-      function gtag(){dataLayer.push(arguments);}
+-      gtag('js', new Date());
+-
+-      gtag('config', 'G-TZE5MS3M34');
+-    </script>
+     <meta charset="UTF-8" />
+     <link rel="icon" href="/favicon.ico" sizes="any" />
+     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+diff --git a/src/config/business.ts b/src/config/business.ts
+index 96f9ac4..56ddb62 100644
+--- a/src/config/business.ts
++++ b/src/config/business.ts
+@@ -192,7 +192,7 @@ export function pendingFields(): PendingFieldKey[] {
+  * Date de dernière révision des documents légaux. Elle décrit la rédaction du
+  * document dans ce dépôt, pas une validation juridique.
+  */
+-export const LEGAL_DOCUMENTS_UPDATED_AT = '2026-09-30'
++export const LEGAL_DOCUMENTS_UPDATED_AT = '2026-12-17'
+ 
+ /**
+  * Mention obligatoire : ces documents sont rédigés pour être complétés et
+diff --git a/src/content/legal/cookies.ts b/src/content/legal/cookies.ts
+index 5e4d4be..9f81474 100644
+--- a/src/content/legal/cookies.ts
++++ b/src/content/legal/cookies.ts
+@@ -25,14 +25,15 @@ export type CookieCategory = {
+ /**
+  * ÉTAPE 10 (mise à jour ÉTAPE 11) — Catégories réellement utilisées par TAGGO.
+  *
+- * Aucun traceur tiers n'est installé : la catégorie « publicité / reciblage »
++ * Le seul traceur tiers est Google Analytics, chargé uniquement après
++ * consentement « mesure d'audience » : la catégorie « publicité / reciblage »
+  * reste explicitement marquée comme inutilisée.
+  *
+  * ÉTAPE 11 : la catégorie « mesure d’audience » devient utilisée, mais par
+  * TAGGO lui-même et sans cookie. Le comptage des scans ne peut identifier ni
+  * suivre une personne (aucune IP, aucun device, aucun identifiant de visiteur),
+  * il relève donc de la mesure d'audience interne exemptée de consentement.
+- * Aucune donnée n'est transmise à un tiers.
++ * Ce comptage interne ne transmet aucune donnée à un tiers.
+  */
+ export const COOKIE_CATEGORIES: CookieCategory[] = [
+   {
+@@ -67,16 +68,17 @@ export const COOKIE_CATEGORIES: CookieCategory[] = [
+     title: 'Mesure d’audience',
+     required: false,
+     inUse: true,
+-    consentRequired: false,
++    consentRequired: true,
+     description:
+-      "TAGGO compte le nombre de scans de vos TAGGO dans votre espace propriétaire. Ce comptage est réalisé par TAGGO lui-même, sans aucun outil tiers, sans cookie, sans pixel et sans aucun outil de mesure d'audience externe. Il est exempté de consentement car il ne permet pas d'identifier, de suivre ou de profiler une personne : aucune adresse IP, aucun appareil, aucun navigateur, aucun pays, aucune adresse de provenance et aucun identifiant de visiteur ne sont conservés. Seul le TAGGO concerné et la date du scan sont enregistrés, et ces statistiques ne sont visibles que par vous, propriétaire du TAGGO.",
++      "Avec votre consentement, TAGGO utilise Google Analytics (Google) pour mesurer la fréquentation du site : des cookies sont alors déposés et des données de navigation sont transmises à Google. Sans accord, Google Analytics n'est pas chargé. Séparément, TAGGO compte le nombre de scans de vos TAGGO dans votre espace propriétaire. Ce comptage est réalisé par TAGGO lui-même, sans aucun outil tiers, sans cookie, sans pixel et sans aucun outil de mesure d'audience externe. Ce comptage interne est exempté de consentement car il ne permet pas d'identifier, de suivre ou de profiler une personne : aucune adresse IP, aucun appareil, aucun navigateur, aucun pays, aucune adresse de provenance et aucun identifiant de visiteur ne sont conservés. Seul le TAGGO concerné et la date du scan sont enregistrés, et ces statistiques ne sont visibles que par vous, propriétaire du TAGGO.",
+     examples: [
++      'Cookies Google Analytics (_ga, _ga_*), uniquement après acceptation.',
+       'Compteur du nombre de scans de chaque TAGGO, affiché uniquement dans votre tableau de bord.',
+       'Évolution des scans sur 7, 30 ou 90 jours.',
+       'Horodatage des scans récents.',
+     ],
+     duration:
+-      'Tant que le TAGGO existe dans votre compte. Les données sont supprimées avec le TAGGO.',
++      'Cookies Google Analytics : jusqu’à 2 ans, supprimés au retrait du consentement. Scans : tant que le TAGGO existe dans votre compte.',
+   },
+   {
+     id: 'marketing',
+@@ -107,7 +109,7 @@ export const legalCookiesDocument: ContentDocument = {
+   eyebrow: 'Données personnelles',
+   title: 'Politique cookies',
+   description:
+-    'Politique cookies de TAGGO : cookies strictement nécessaires, préférences, mesure d’audience et publicité. Aucun traceur tiers n’est utilisé.',
++    'Politique cookies de TAGGO : cookies strictement nécessaires, préférences, mesure d’audience et publicité. Google Analytics uniquement avec votre accord.',
+   lead: `Dernière révision : ${LEGAL_DOCUMENTS_UPDATED_AT}. ${LEGAL_REVIEW_NOTICE}`,
+   blocks: [
+     {
+@@ -140,11 +142,12 @@ export const legalCookiesDocument: ContentDocument = {
+             { term: 'Statut', description: category.inUse ? 'Utilisé par TAGGO' : 'Non utilisé par TAGGO à ce jour' },
+             {
+               term: 'Consentement requis',
+-              description: category.consentRequired
+-                ? 'Oui'
+-                : category.required
+-                  ? 'Non (strictement nécessaire)'
+-                  : 'Non (mesure d’audience interne sans cookie ni identifiant, qui ne permet pas d’identifier une personne)',
++              description:
++                category.id === 'analytics'
++                  ? 'Oui pour Google Analytics ; non pour le comptage interne des scans (sans cookie ni identifiant)'
++                  : category.consentRequired
++                    ? 'Oui'
++                    : 'Non (strictement nécessaire)',
+             },
+             { term: 'Durée de conservation', description: category.duration },
+           ],
+@@ -168,7 +171,7 @@ export const legalCookiesDocument: ContentDocument = {
+         },
+         {
+           kind: 'note',
+-          text: "TAGGO n'utilisant aucun traceur tiers, aucun outil tiers n'est nécessaire pour vérifier les catégories actives : les informations ci-dessus reflètent l'état réel du site.",
++          text: "Le seul traceur tiers utilisé est Google Analytics, et uniquement après votre accord. Le retirer supprime ses cookies.",
+         },
+       ],
+     },
+diff --git a/src/content/legal/privacy.ts b/src/content/legal/privacy.ts
+index 7f248cf..6c74e9c 100644
+--- a/src/content/legal/privacy.ts
++++ b/src/content/legal/privacy.ts
+@@ -145,7 +145,7 @@ export const legalPrivacyDocument: ContentDocument = {
+         },
+         {
+           kind: 'paragraph',
+-          text: "Aucun outil de mesure d'audience tiers (Google Analytics, Meta Pixel ou équivalent) n'est installé sur ce site. Si un tel outil est ajouté, il sera déclaré dans la politique cookies et soumis à consentement préalable.",
++          text: "Avec votre consentement uniquement, ce site utilise Google Analytics (Google Ireland Limited) pour mesurer son audience : pages consultées, informations sur l'appareil et le navigateur, localisation approximative et identifiants stockés dans des cookies. Ces données peuvent être transférées hors de l'Union européenne, notamment aux États-Unis. Vous pouvez retirer votre accord à tout moment via « Modifier mes choix ». Aucun pixel publicitaire n'est installé.",
+         },
+         {
+           kind: 'paragraph',
+@@ -213,7 +213,7 @@ export const legalPrivacyDocument: ContentDocument = {
+       blocks: [
+         {
+           kind: 'paragraph',
+-          text: "TAGGO utilise uniquement des cookies et stockages strictement nécessaires au fonctionnement du site : session d'authentification, panier, mémorisation du choix relatif aux cookies et sécurité. Le comptage des scans n'utilise aucun cookie ni aucun stockage local. Le détail figure dans la politique cookies.",
++          text: "TAGGO utilise des cookies et stockages strictement nécessaires au fonctionnement du site (session d'authentification, panier, mémorisation du choix relatif aux cookies et sécurité) et, avec votre accord seulement, les cookies de Google Analytics. Le comptage des scans n'utilise aucun cookie ni aucun stockage local. Le détail figure dans la politique cookies.",
+         },
+       ],
+     },
+diff --git a/src/features/cookies/CookieConsent.tsx b/src/features/cookies/CookieConsent.tsx
+index cba5cc5..dedd7e5 100644
+--- a/src/features/cookies/CookieConsent.tsx
++++ b/src/features/cookies/CookieConsent.tsx
+@@ -9,6 +9,7 @@ import {
+   writeCookieConsent,
+   type CookieConsentState,
+ } from './cookieConsentState'
++import { applyAnalyticsConsent } from './googleAnalytics'
+ import './CookieConsent.css'
+ 
+ function getLocalStorage(): Storage | null {
+@@ -34,8 +35,7 @@ export type CookieConsentProps = {
+  * - chaque case à cocher a une étiquette liée et une description ;
+  * - les boutons ont des libellés explicites.
+  *
+- * Aucun traceur n'est installé par ce composant : il ne fait qu'enregistrer un
+- * choix utilisateur.
++ * Le choix « Mesure d’audience » charge ou désactive Google Analytics.
+  */
+ export function CookieConsent({ initialState }: CookieConsentProps) {
+   const storage = getLocalStorage()
+@@ -92,6 +92,7 @@ export function CookieConsent({ initialState }: CookieConsentProps) {
+   function persist(next: CookieConsentState) {
+     writeCookieConsent(storage, next)
+     setState(next)
++    applyAnalyticsConsent(next.analytics)
+   }
+ 
+   function openCustomize() {
+@@ -149,10 +150,7 @@ export function CookieConsent({ initialState }: CookieConsentProps) {
+                         className="taggo-cookie__checkbox"
+                         type="checkbox"
+                         checked={draft[category.id] ?? false}
+-                        // Une case cochable promet un refus possible. La mesure
+-                        // d'audience interne de TAGGO n'utilise ni cookie ni
+-                        // identifiant : elle est active mais non refusable, et
+-                        // doit donc être présentée comme telle.
++                        // Une case cochable promet un refus possible.
+                         disabled={!category.inUse || !category.consentRequired}
+                         aria-describedby={descriptionId}
+                         onChange={(event) => toggleDraft(category.id, event.target.checked)}
+@@ -216,9 +214,9 @@ export function CookieConsent({ initialState }: CookieConsentProps) {
+           <div className="taggo-cookie__panel">
+             <h2 className="taggo-cookie__title">Cookies et vie privée</h2>
+             <p className="taggo-cookie__text">
+-              TAGGO utilise uniquement des cookies strictement nécessaires au fonctionnement du site.
+-              Aucun outil de mesure d’audience ni traceur publicitaire n’est utilisé. Vous pouvez
+-              tout de même personnaliser vos choix.
++              TAGGO utilise des cookies nécessaires au fonctionnement du site. Avec votre accord, nous
++              utilisons aussi Google Analytics pour mesurer l’audience. Aucun traceur publicitaire
++              n’est utilisé.
+             </p>
+ 
+             <div className="taggo-cookie__actions">
+diff --git a/src/features/cookies/cookieConsent.test.tsx b/src/features/cookies/cookieConsent.test.tsx
+index eb64c7e..c539ad2 100644
+--- a/src/features/cookies/cookieConsent.test.tsx
++++ b/src/features/cookies/cookieConsent.test.tsx
+@@ -14,7 +14,7 @@ import {
+ /**
+  * Étape 10 — Consentement cookies.
+  *
+- * Aucun traceur n'est installé : le composant enregistre un choix utilisateur.
++ * Le composant enregistre un choix utilisateur.
+  * On vérifie donc le stockage du choix, l'accessibilité du panneau et
+  * l'impossibilité de désactiver les cookies strictement nécessaires.
+  */
+@@ -119,18 +119,11 @@ describe('CookieConsent (composant)', () => {
+     expect(screen.getAllByText('Non utilisé par TAGGO à ce jour.').length).toBe(1)
+   })
+ 
+-  it('présente la mesure d’audience interne comme active mais non refusable', () => {
++  it('permet d’accepter ou de refuser la mesure d’audience', () => {
+     render(<CookieConsent />)
+     fireEvent.click(screen.getByRole('button', { name: 'Personnaliser' }))
+ 
+-    const analytics = screen.getByLabelText("Mesure d’audience") as HTMLInputElement
+-
+-    // Une case à cocher activable prometrait un refus qui n'existe pas : le
+-    // comptage des scans n'utilise ni cookie ni identifiant et n'en dépend pas.
+-    expect(analytics).toBeDisabled()
+-    expect(
+-      screen.getByText('Actif, sans cookie ni identifiant : aucun consentement n’est requis.'),
+-    ).toBeInTheDocument()
++    expect(screen.getByLabelText("Mesure d’audience")).toBeEnabled()
+   })
+ 
+   it('affiche les cookies strictement nécessaires comme non configurables', () => {
+diff --git a/src/features/cookies/cookieConsentState.ts b/src/features/cookies/cookieConsentState.ts
+index d37e100..8eebe30 100644
+--- a/src/features/cookies/cookieConsentState.ts
++++ b/src/features/cookies/cookieConsentState.ts
+@@ -4,11 +4,10 @@ import type { CookieCategoryId } from '../../content/legal/cookies'
+  * ÉTAPE 10 — Logique de consentement cookies (pure, testable).
+  *
+  * Le consentement est un simple choix booléen par catégorie optionnelle. Il
+- * n'accorde et ne retire aucune donnée réellement utilisée : TAGGO n'utilise
+- * aujourd'hui que des cookies strictement nécessaires et une préférence locale.
++ * `analytics` autorise le chargement de Google Analytics (`googleAnalytics.ts`).
+  */
+ 
+-export const COOKIE_CONSENT_STORAGE_KEY = 'taggo:cookie-consent'
++export const COOKIE_CONSENT_STORAGE_KEY = 'taggo:cookie-consent:v2'
+ 
+ export type CookieConsentState = {
+   necessary: true
+diff --git a/src/features/cookies/googleAnalytics.test.ts b/src/features/cookies/googleAnalytics.test.ts
+new file mode 100644
+index 0000000..7e3ce03
+--- /dev/null
++++ b/src/features/cookies/googleAnalytics.test.ts
+@@ -0,0 +1,31 @@
++import { readFileSync } from 'node:fs'
++import { resolve } from 'node:path'
++import { beforeEach, describe, expect, it } from 'vitest'
++import { applyAnalyticsConsent } from './googleAnalytics'
++
++const script = () => document.getElementById('taggo-ga')
++
++beforeEach(() => script()?.remove())
++
++describe('Google Analytics soumis au consentement', () => {
++  it('n’est plus chargé en dur par index.html', () => {
++    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
++    expect(html).not.toMatch(/googletagmanager|gtag\(/)
++  })
++
++  it('ne charge rien sans consentement', () => {
++    applyAnalyticsConsent(false, 'taggo.space')
++    expect(script()).toBeNull()
++  })
++
++  it('ne charge rien hors production, même avec consentement', () => {
++    applyAnalyticsConsent(true, 'taggo-git-staging.vercel.app')
++    expect(script()).toBeNull()
++  })
++
++  it('charge une seule fois le script après consentement', () => {
++    applyAnalyticsConsent(true, 'taggo.space')
++    applyAnalyticsConsent(true, 'taggo.space')
++    expect(document.querySelectorAll('#taggo-ga')).toHaveLength(1)
++  })
++})
+diff --git a/src/features/cookies/googleAnalytics.ts b/src/features/cookies/googleAnalytics.ts
+new file mode 100644
+index 0000000..edfd1b2
+--- /dev/null
++++ b/src/features/cookies/googleAnalytics.ts
+@@ -0,0 +1,49 @@
++/**
++ * Google Analytics : chargé uniquement après consentement « Mesure d'audience »,
++ * et uniquement sur le domaine de production (ni staging, ni Preview, ni local).
++ */
++export const GA_MEASUREMENT_ID = 'G-TZE5MS3M34'
++const PRODUCTION_HOSTS = ['taggo.space', 'www.taggo.space']
++const SCRIPT_ID = 'taggo-ga'
++
++type GaWindow = Window & { dataLayer?: unknown[]; [key: `ga-disable-${string}`]: boolean }
++
++export function applyAnalyticsConsent(granted: boolean, hostname = window.location.hostname): void {
++  if (!PRODUCTION_HOSTS.includes(hostname)) return
++
++  const target = window as unknown as GaWindow
++  target[`ga-disable-${GA_MEASUREMENT_ID}`] = !granted
++
++  if (!granted) {
++    removeAnalyticsCookies(hostname)
++    return
++  }
++  if (document.getElementById(SCRIPT_ID)) return
++
++  const dataLayer = (target.dataLayer ??= [])
++  // gtag.js attend l'objet `arguments` lui-même, pas un tableau.
++  const gtag: (...args: unknown[]) => void = function () {
++    // eslint-disable-next-line prefer-rest-params
++    dataLayer.push(arguments)
++  }
++  gtag('js', new Date())
++  gtag('config', GA_MEASUREMENT_ID)
++
++  const script = document.createElement('script')
++  script.id = SCRIPT_ID
++  script.async = true
++  script.src = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`
++  document.head.appendChild(script)
++}
++
++/** Au retrait du consentement, supprime les cookies `_ga*` déjà déposés. */
++function removeAnalyticsCookies(hostname: string): void {
++  const domain = hostname.replace(/^www\./, '')
++  for (const cookie of document.cookie.split(';')) {
++    const name = cookie.split('=')[0].trim()
++    if (!name.startsWith('_ga')) continue
++    for (const scope of ['', `; domain=.${domain}`]) {
++      document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${scope}`
++    }
++  }
++}
+diff --git a/src/main.tsx b/src/main.tsx
+index 15112cc..eb275ac 100644
+--- a/src/main.tsx
++++ b/src/main.tsx
+@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
+ import './index.css'
+ import { AppRouter } from './app/router'
+ import { AnimatedFavicon } from './components/AnimatedFavicon'
++import { readCookieConsent } from './features/cookies/cookieConsentState'
++import { applyAnalyticsConsent } from './features/cookies/googleAnalytics'
+ 
+ /**
+  * Retire l'écran de chargement statique (index.html) une fois l'application
+@@ -15,6 +17,12 @@ function BootScreen() {
+   return null
+ }
+ 
++try {
++  applyAnalyticsConsent(readCookieConsent(window.localStorage)?.analytics ?? false)
++} catch {
++  // Stockage bloqué : aucun consentement connu, donc aucun chargement.
++}
++
+ createRoot(document.getElementById('root')!).render(
+   <StrictMode>
+     <BootScreen />
+diff --git a/src/pages/publicPages.test.tsx b/src/pages/publicPages.test.tsx
+index 71be1f9..d8c8350 100644
+--- a/src/pages/publicPages.test.tsx
++++ b/src/pages/publicPages.test.tsx
+@@ -257,7 +257,7 @@ describe('Documents légaux', () => {
+     expect(screen.getAllByText('Non utilisé par TAGGO à ce jour').length).toBe(1)
+   })
+ 
+-  it('documente la mesure d’audience interne et son absence de traçage', async () => {
++  it('documente la mesure d’audience : comptage interne et Google Analytics sous consentement', async () => {
+     renderPage('/legal/cookies', <LegalCookiesPage />)
+     await screen.findByRole('heading', { level: 1 })
+ 
+@@ -266,11 +266,12 @@ describe('Documents légaux', () => {
+ 
+     expect(section?.textContent).toMatch(/Utilisé par TAGGO/)
+     expect(section?.textContent).toMatch(/sans cookie/i)
+-    // Aucune promesse de refus : la mesure d'audience interne n'en dépend pas.
++    // Google Analytics est déclaré, et le comptage interne reste exempté.
+     expect(section?.textContent).toMatch(
+-      /Non \(mesure d’audience interne sans cookie ni identifiant, qui ne permet pas d’identifier une personne\)/,
++      /Oui pour Google Analytics ; non pour le comptage interne des scans/,
+     )
+-    expect(screen.queryByText(/Google Analytics|Meta Pixel/i)).not.toBeInTheDocument()
++    expect(section?.textContent).toMatch(/Google Analytics/)
++    expect(screen.queryByText(/Meta Pixel/i)).not.toBeInTheDocument()
+   })
+ })
+ 
+-- 
+2.43.0
+

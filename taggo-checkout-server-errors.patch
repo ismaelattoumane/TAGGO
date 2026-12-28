@@ -1,0 +1,182 @@
+From d14cf51674813c46278dca868cbad582ca36433a Mon Sep 17 00:00:00 2001
+From: ISMADVL <contact@ismadvl.fr>
+Date: Sun, 13 Dec 2026 11:19:47 +0000
+Subject: [PATCH] =?UTF-8?q?fix(checkout):=20traduire=20les=20exceptions=20?=
+ =?UTF-8?q?en=20codes=20de=20paiement=20et=20journaliser=20le=20d=C3=A9tai?=
+ =?UTF-8?q?l=20serveur?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Une exception SQL (message = code de paiement) devient la bonne réponse 4xx au lieu d'un 500.
+- Toute autre erreur -> code server_error (500) avec message clair ; détail uniquement dans les logs.
+- L'adaptateur journalise désormais le message de l'erreur non gérée (et non plus seulement son nom).
+---
+ api/_lib/errors.ts                     | 16 ++++++++++-
+ api/_lib/vercelAdapter.ts              |  7 +++--
+ api/_stripe/create-checkout-session.ts | 29 ++++++++++++--------
+ src/features/payments/paymentTypes.ts  |  2 ++
+ tests/api/_lib/errors.test.ts          | 38 ++++++++++++++++++++++++++
+ 5 files changed, 77 insertions(+), 15 deletions(-)
+ create mode 100644 tests/api/_lib/errors.test.ts
+
+diff --git a/api/_lib/errors.ts b/api/_lib/errors.ts
+index bbc2531..1d986a6 100644
+--- a/api/_lib/errors.ts
++++ b/api/_lib/errors.ts
+@@ -36,8 +36,22 @@ export const STATUS_BY_CODE: Record<PaymentErrorCode, number> = {
+   stripe_error: 502,
+   invalid_signature: 400,
+   invalid_request: 400,
++  server_error: 500,
+ }
+ 
+ export function failure(code: PaymentErrorCode): ApiResponse {
+   return errorResponse(code, STATUS_BY_CODE[code])
+-}
+\ No newline at end of file
++}
++
++/**
++ * Traduit une exception inattendue en réponse propre. Les fonctions SQL lèvent des
++ * exceptions dont le message EST un code de paiement (`variant_not_found`, …) : on le
++ * restitue tel quel. Tout le reste devient `server_error`, et le détail n'est écrit que
++ * dans les logs serveur (jamais renvoyé au navigateur).
++ */
++export function failureFromError(error: unknown, scope: string): ApiResponse {
++  const message = error instanceof Error ? error.message : ''
++  console.error(`[${scope}] échec`, message.slice(0, 300) || 'erreur inconnue')
++  if (Object.hasOwn(STATUS_BY_CODE, message)) return failure(message as PaymentErrorCode)
++  return failure('server_error')
++}
+diff --git a/api/_lib/vercelAdapter.ts b/api/_lib/vercelAdapter.ts
+index 18c5869..9f5cdaa 100644
+--- a/api/_lib/vercelAdapter.ts
++++ b/api/_lib/vercelAdapter.ts
+@@ -124,8 +124,11 @@ export function adapt(handler: ApiHandler): NodeHandler {
+         sendError(res, 413, 'payload_too_large')
+         return
+       }
+-      // Jamais le message d'erreur au client : il pourrait contenir des détails internes.
+-      console.error('[api] unhandled error', error instanceof Error ? error.name : 'unknown')
++      // Le détail reste dans les logs serveur ; jamais renvoyé au client.
++      console.error(
++        '[api] unhandled error',
++        error instanceof Error ? `${error.name}: ${error.message.slice(0, 300)}` : 'unknown',
++      )
+       sendError(res, 500, 'internal_error')
+     }
+   }
+diff --git a/api/_stripe/create-checkout-session.ts b/api/_stripe/create-checkout-session.ts
+index 8bb741b..cad5ab1 100644
+--- a/api/_stripe/create-checkout-session.ts
++++ b/api/_stripe/create-checkout-session.ts
+@@ -5,7 +5,7 @@ import { attachStripeSession, createShopOrder } from '../_lib/orderServer.js'
+ import { createServerSupabase, createUserSupabase, extractBearerToken, resolveAuthenticatedUser } from '../_lib/supabaseAdmin.js'
+ import { createStripeGateway } from '../_lib/stripeGateway.js'
+ import { jsonBody, resolveAppUrl } from '../_lib/http.js'
+-import { failure } from '../_lib/errors.js'
++import { failure, failureFromError } from '../_lib/errors.js'
+ import type { ApiRequest, ApiResponse } from '../_lib/types.js'
+ 
+ /**
+@@ -50,17 +50,22 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
+   }
+ 
+   const appUrl = resolveAppUrl(req, env.appUrl)
+-  const outcome = await createCheckoutSession(
+-    {
+-      createOrder: (orderInput) => createShopOrder(userSupabase, orderInput),
+-      attachStripeSession: (orderId, sessionId) => attachStripeSession(supabase, orderId, sessionId, user.id),
+-      stripe,
+-      catalog: createSupabaseCatalogLookup(supabase),
+-      successUrl: `${appUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
+-      cancelUrl: `${appUrl}/checkout/cancel?session_id={CHECKOUT_SESSION_ID}`,
+-    },
+-    { body: jsonBody(req), userId: user.id },
+-  )
++  let outcome: Awaited<ReturnType<typeof createCheckoutSession>>
++  try {
++    outcome = await createCheckoutSession(
++      {
++        createOrder: (orderInput) => createShopOrder(userSupabase, orderInput),
++        attachStripeSession: (orderId, sessionId) => attachStripeSession(supabase, orderId, sessionId, user.id),
++        stripe,
++        catalog: createSupabaseCatalogLookup(supabase),
++        successUrl: `${appUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
++        cancelUrl: `${appUrl}/checkout/cancel?session_id={CHECKOUT_SESSION_ID}`,
++      },
++      { body: jsonBody(req), userId: user.id },
++    )
++  } catch (error) {
++    return failureFromError(error, 'stripe/create-checkout-session')
++  }
+ 
+   return checkoutResponse(outcome)
+ }
+diff --git a/src/features/payments/paymentTypes.ts b/src/features/payments/paymentTypes.ts
+index c31e23f..aeb15cb 100644
+--- a/src/features/payments/paymentTypes.ts
++++ b/src/features/payments/paymentTypes.ts
+@@ -43,6 +43,7 @@ export type PaymentErrorCode =
+   | 'stripe_error'
+   | 'invalid_signature'
+   | 'invalid_request'
++  | 'server_error'
+ 
+ export type PaymentError = {
+   code: PaymentErrorCode
+@@ -106,4 +107,5 @@ export const PAYMENT_ERROR_MESSAGES: Record<PaymentErrorCode, string> = {
+   stripe_error: 'Le paiement n’a pas pu être initialisé. Réessayez.',
+   invalid_signature: 'Signature de paiement invalide.',
+   invalid_request: 'Requête de paiement invalide.',
++  server_error: 'Une erreur est survenue de notre côté. Réessayez dans un instant.',
+ }
+\ No newline at end of file
+diff --git a/tests/api/_lib/errors.test.ts b/tests/api/_lib/errors.test.ts
+new file mode 100644
+index 0000000..e1e4ee5
+--- /dev/null
++++ b/tests/api/_lib/errors.test.ts
+@@ -0,0 +1,38 @@
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { STATUS_BY_CODE, failureFromError } from '../../../api/_lib/errors'
++
++afterEach(() => vi.restoreAllMocks())
++
++describe('failureFromError', () => {
++  it('restitue le code de paiement levé par une fonction SQL', () => {
++    vi.spyOn(console, 'error').mockImplementation(() => {})
++
++    const response = failureFromError(new Error('variant_unavailable'), 'test')
++
++    expect(response.status).toBe(STATUS_BY_CODE.variant_unavailable)
++    expect(response.body).toMatchObject({ ok: false, code: 'variant_unavailable' })
++  })
++
++  it('transforme une erreur inconnue en server_error sans fuite du message', () => {
++    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
++
++    const response = failureFromError(new Error('relation "orders" does not exist (secret)'), 'test')
++
++    expect(response.status).toBe(500)
++    expect(JSON.stringify(response.body)).not.toContain('secret')
++    expect(response.body).toMatchObject({ ok: false, code: 'server_error' })
++    expect(log).toHaveBeenCalled()
++  })
++
++  it('ne confond pas une propriété d’Object avec un code', () => {
++    vi.spyOn(console, 'error').mockImplementation(() => {})
++
++    expect(failureFromError(new Error('toString'), 'test').body).toMatchObject({ code: 'server_error' })
++  })
++
++  it('gère une valeur levée qui n’est pas une Error', () => {
++    vi.spyOn(console, 'error').mockImplementation(() => {})
++
++    expect(failureFromError('boom', 'test').status).toBe(500)
++  })
++})
+-- 
+2.43.0
+
