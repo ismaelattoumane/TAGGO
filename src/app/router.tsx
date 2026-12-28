@@ -7,6 +7,7 @@ import { DashboardPage } from '../pages/DashboardPage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { PublicQrPage } from '../pages/PublicQrPage'
+import { WithdrawalPage } from '../pages/WithdrawalPage'
 import { QrDetailPage } from '../pages/QrDetailPage'
 import { RegisterPage } from '../pages/RegisterPage'
 import { SettingsPage } from '../pages/SettingsPage'
@@ -60,6 +61,7 @@ const router = createBrowserRouter([
       { path: 'legal/privacy', element: <LegalPrivacyPage /> },
       { path: 'legal/notice', element: <LegalNoticePage /> },
       { path: 'legal/cookies', element: <LegalCookiesPage /> },
+      { path: 'retractation', element: <WithdrawalPage /> },
       { path: 'shipping', element: <ShippingPage /> },
       { path: 'about', element: <AboutPage /> },
       { path: 'faq', element: <FaqPage /> },
