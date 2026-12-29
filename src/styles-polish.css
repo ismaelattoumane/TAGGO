@@ -54,3 +54,9 @@ p, li { text-wrap: pretty; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.admin { max-width: 70rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; display: grid; gap: 1.25rem; }
+.admin-header, .admin-tabs { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between; }
+.admin-tabs { justify-content: flex-start; margin-bottom: 1rem; }
+.admin-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); align-items: start; }
+.admin > .auth-form { max-width: 24rem; }
