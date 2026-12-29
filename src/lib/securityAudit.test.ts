@@ -194,6 +194,8 @@ describe('audit de sécurité — surface serveur', () => {
       'api/_subscriptions/auto-renew.ts',
       'api/_subscriptions/renew.ts',
       'api/_subscriptions/taggo.ts',
+      // Administration : jeton, rôle en base et double authentification.
+      'api/admin.ts',
       'api/analytics.ts',
       // Formulaire de contact : seul envoi déclenchable sans compte.
       'api/contact.ts',

@@ -1,9 +1,10 @@
+import { linkProblem } from '../lib/fieldErrors'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { DashboardLayout } from '../components/DashboardLayout'
 import { Eyebrow } from '../components/ui/Typography/Typography'
-import { isValidDestinationUrl, sanitizeText } from '../lib/validators'
+import { sanitizeText } from '../lib/validators'
 import { qrRepository } from '../features/qr/repository'
 import { TaggoAnalyticsPanel } from '../features/analytics/TaggoAnalyticsPanel'
 import { TaggoSubscriptionPanel } from '../features/subscriptions/TaggoSubscriptionPanel'
@@ -103,12 +104,17 @@ export function QrDetailPage() {
     const cleanedHeadline = sanitizeText(headline).slice(0, 120)
     const cleanedBio = sanitizeText(bio).slice(0, 500)
     const cleanedProfileUrl = profileUrl.trim()
-    const valid = cleanedTitle && isValidDestinationUrl(destinationUrl)
-      && cleanedDisplayName
-      && (!cleanedProfileUrl || isValidDestinationUrl(cleanedProfileUrl))
+    const destinationProblem = linkProblem(destinationUrl)
+    const profileProblem = cleanedProfileUrl ? linkProblem(cleanedProfileUrl) : null
+    const problems = [
+      cleanedTitle ? null : 'Titre : donnez un nom à ce TAGGO.',
+      destinationProblem ? `Destination : ${destinationProblem}` : null,
+      cleanedDisplayName ? null : 'Nom affiché : ce champ est vide.',
+      profileProblem ? `Lien du profil : ${profileProblem}` : null,
+    ].filter(Boolean)
 
-    if (!valid) {
-      setMessage('Vérifiez le titre, la destination et le lien du profil.')
+    if (problems.length > 0) {
+      setMessage(problems.join(' '))
       return
     }
 

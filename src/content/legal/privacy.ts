@@ -161,6 +161,10 @@ export const legalPrivacyDocument: ContentDocument = {
         },
         {
           kind: 'paragraph',
+          text: "L'adresse de livraison est saisie sur la page de paiement Stripe et conservée par Stripe. L'équipe TAGGO la consulte pour expédier la commande, sans la recopier dans sa base.",
+        },
+        {
+          kind: 'paragraph',
           text: "TAGGO mesure en revanche, en interne, le nombre de scans de chaque TAGGO afin de vous présenter ces statistiques dans votre tableau de bord. Ce traitement est décrit dans la section « Statistiques de scans » ci-dessous.",
         },
       ],

@@ -4,7 +4,8 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { passwordUpdateErrorMessage } from '../features/auth/authErrors'
-import { isValidPassword } from '../lib/validators'
+import { PasswordField } from '../features/auth/PasswordField'
+import { passwordProblem } from '../lib/fieldErrors'
 import { usePageSeo } from '../lib/usePageSeo'
 
 /**
@@ -33,8 +34,12 @@ export function PasswordUpdatePage() {
       setError('La modification du mot de passe est disponible avec Supabase Auth.')
       return
     }
-    if (!isValidPassword(password) || password !== confirmation) {
-      setError('Les mots de passe doivent correspondre et respecter les règles de sécurité.')
+    const weak = passwordProblem(password)
+    const problem = weak
+      ? `Règles de sécurité : ${weak.toLowerCase()}`
+      : password === confirmation ? null : 'Les deux mots de passe doivent correspondre : ils sont différents.'
+    if (problem) {
+      setError(problem)
       return
     }
 
@@ -97,23 +102,10 @@ export function PasswordUpdatePage() {
             ) : null}
 
             {/* `noValidate` : idem, la règle affichée est celle réellement
-                appliquée par `isValidPassword` (et documentée côté Supabase). */}
+                appliquée par `passwordProblem` (et documentée côté Supabase). */}
             <form onSubmit={handleSubmit} className="auth-form" noValidate>
-              <label htmlFor="new-password">
-                Nouveau mot de passe
-                <input
-                  id="new-password"
-                  name="newPassword"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  aria-required="true"
-                  aria-invalid={error ? true : undefined}
-                  aria-describedby={error ? 'password-update-error' : 'password-rules'}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
+              <PasswordField id="new-password" label="Nouveau mot de passe" autoComplete="new-password"
+                showRules value={password} onChange={setPassword} />
 
               <label htmlFor="new-password-confirmation">
                 Confirmer le mot de passe
@@ -130,10 +122,6 @@ export function PasswordUpdatePage() {
                   onChange={(event) => setConfirmation(event.target.value)}
                 />
               </label>
-
-              <p id="password-rules" className="auth-link">
-                Minimum 8 caractères, dont une majuscule et un chiffre.
-              </p>
 
               {error ? (
                 <p id="password-update-error" role="alert" className="form-error">

@@ -138,7 +138,13 @@ export function signUpErrorMessage(error: unknown): string {
   }
 
   if (isWeakAuthPassword(error)) {
-    return 'Ce mot de passe ne respecte pas les règles de sécurité de TAGGO.'
+    return 'Ce mot de passe ne respecte pas les règles de sécurité de TAGGO : il est trop courant ou trop simple. Choisissez-en un plus long.'
+  }
+  if (errorCode(error).includes('email_address_invalid')) {
+    return 'Cette adresse email est refusée. Vérifiez son orthographe ou utilisez-en une autre.'
+  }
+  if (errorCode(error).includes('signup_disabled')) {
+    return 'Les inscriptions sont momentanément fermées.'
   }
 
   if (isAuthRateLimited(error)) {
@@ -149,7 +155,8 @@ export function signUpErrorMessage(error: unknown): string {
     return 'Connexion impossible. Vérifie ta connexion internet et réessaie.'
   }
 
-  return 'Inscription impossible. Réessaie dans un instant.'
+  // Formulation neutre : ne confirme pas qu'un compte existe.
+  return 'Inscription impossible. Si vous avez déjà un compte, connectez-vous ou utilisez « Mot de passe oublié ».'
 }
 
 /** Message générique pour une connexion refusée (jamais « compte inconnu »). */
