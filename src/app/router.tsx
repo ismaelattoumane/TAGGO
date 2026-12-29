@@ -6,6 +6,7 @@ import { ProtectedRoute } from '../components/ProtectedRoute'
 import { DashboardPage } from '../pages/DashboardPage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
+import { AdminPage } from '../pages/AdminPage'
 import { PublicQrPage } from '../pages/PublicQrPage'
 import { WithdrawalPage } from '../pages/WithdrawalPage'
 import { QrDetailPage } from '../pages/QrDetailPage'
@@ -62,6 +63,7 @@ const router = createBrowserRouter([
       { path: 'legal/notice', element: <LegalNoticePage /> },
       { path: 'legal/cookies', element: <LegalCookiesPage /> },
       { path: 'retractation', element: <WithdrawalPage /> },
+      { path: 'admin', element: <AdminPage /> },
       { path: 'shipping', element: <ShippingPage /> },
       { path: 'about', element: <AboutPage /> },
       { path: 'faq', element: <FaqPage /> },

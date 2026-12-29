@@ -1,0 +1,65 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { adminFetch } from './adminApi'
+
+type Variant = {
+  id: string
+  size: string | null
+  color: string | null
+  price_cents: number | null
+  available: boolean
+  product: { name: string; status: string } | null
+}
+
+function VariantForm({ variant }: { variant: Variant }) {
+  const [price, setPrice] = useState(variant.price_cents === null ? '' : (variant.price_cents / 100).toFixed(2))
+  const [available, setAvailable] = useState(variant.available)
+  const [message, setMessage] = useState('')
+  const name = [variant.product?.name, variant.size, variant.color].filter(Boolean).join(' · ')
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    const clean = price.trim().replace(',', '.')
+    const cents = clean === '' ? null : Math.round(Number(clean) * 100)
+    if (cents !== null && !(/^\d+(\.\d{1,2})?$/.test(clean) && cents >= 100 && cents <= 100000)) {
+      return setMessage('Prix : entre 1,00 € et 1 000,00 €, deux décimales au plus. Vide = non vendu.')
+    }
+    try {
+      await adminFetch('price', { variantId: variant.id, priceCents: cents, available })
+      setMessage('Enregistré. La boutique et le paiement utilisent ce prix.')
+    } catch {
+      setMessage('Enregistrement impossible. Réessayez.')
+    }
+  }
+
+  return (
+    <form className="panel auth-form" onSubmit={save} noValidate>
+      <h3>{name}</h3>
+      <label htmlFor={`price-${variant.id}`}>
+        Prix TTC en euros
+        <input id={`price-${variant.id}`} inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} />
+      </label>
+      <label htmlFor={`available-${variant.id}`} style={{ display: 'flex', gap: '0.5rem' }}>
+        <input id={`available-${variant.id}`} type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />
+        En vente
+      </label>
+      {variant.product?.status !== 'active' ? <p className="step-count">Produit en brouillon : non visible à l’achat.</p> : null}
+      <button type="submit" className="primary-button">Enregistrer</button>
+      <p aria-live="polite">{message}</p>
+    </form>
+  )
+}
+
+export function ProductsPanel() {
+  const [variants, setVariants] = useState<Variant[] | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    adminFetch<{ variants: Variant[] }>('products')
+      .then((data) => setVariants(data.variants))
+      .catch(() => setError('Produits indisponibles.'))
+  }, [])
+
+  if (error) return <p role="alert">{error}</p>
+  if (!variants) return <p role="status">Chargement…</p>
+  return <div className="admin-grid">{variants.map((variant) => <VariantForm key={variant.id} variant={variant} />)}</div>
+}

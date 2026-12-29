@@ -42,6 +42,7 @@ export function ContactPage() {
   const [errors, setErrors] = useState<ContactFormErrors>({})
   const [state, setState] = useState<SendState>('idle')
   const [website, setWebsite] = useState('')
+  const [step, setStep] = useState<1 | 2>(1)
 
   function update(name: keyof ContactFormValues, value: string) {
     setValues((current) => ({ ...current, [name]: value }))
@@ -50,6 +51,13 @@ export function ContactPage() {
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const validationErrors = validateContactForm(values)
+    if (step === 1) {
+      // Première étape : seul le message est vérifié.
+      const first = { subject: validationErrors.subject, message: validationErrors.message }
+      setErrors(first)
+      if (!first.subject && !first.message) setStep(2)
+      return
+    }
     setErrors(validationErrors)
     if (Object.keys(validationErrors).length > 0) return
 
@@ -62,6 +70,7 @@ export function ContactPage() {
       })
       if (response.ok) {
         setValues(EMPTY_CONTACT_FORM)
+        setStep(1)
         setState('sent')
       } else {
         setState(response.status === 429 ? 'too_many' : 'failed')
@@ -121,7 +130,9 @@ export function ContactPage() {
           </p>
 
           <form className="taggo-contact__form" noValidate onSubmit={onSubmit}>
-            {FIELD_LABELS.map((field) => {
+            <p className="step-count" aria-live="polite">Étape {step} sur 2 : {step === 1 ? 'votre message' : 'pour vous répondre'}</p>
+
+            {FIELD_LABELS.filter((field) => (field.name === 'subject') === (step === 1)).map((field) => {
               const errorId = `contact-${field.name}-error`
 
               return (
@@ -146,7 +157,7 @@ export function ContactPage() {
               )
             })}
 
-            <div className="taggo-contact__field">
+            <div className="taggo-contact__field" hidden={step !== 1}>
               <label htmlFor="contact-message">Message</label>
               <textarea
                 id="contact-message"
@@ -172,8 +183,11 @@ export function ContactPage() {
 
             <div>
               <button type="submit" className="taggo-button taggo-button--primary" disabled={state === 'sending'}>
-                {state === 'sending' ? 'Envoi en cours…' : 'Envoyer'}
-              </button>
+                {step === 1 ? 'Continuer' : state === 'sending' ? 'Envoi en cours…' : 'Envoyer'}
+              </button>{' '}
+              {step === 2 ? (
+                <button type="button" className="field-toggle" onClick={() => setStep(1)}>Modifier mon message</button>
+              ) : null}
             </div>
 
             <div aria-live="polite">

@@ -31,6 +31,8 @@ export function createStripeGateway(secretKey: string): StripeGateway {
         success_url: input.successUrl,
         cancel_url: input.cancelUrl,
         locale: 'fr',
+        // Sans adresse, une commande payée ne peut pas être expédiée.
+        shipping_address_collection: { allowed_countries: ['FR'] },
         // Montants issus EXCLUSIVEMENT du catalogue serveur.
         line_items: input.lines.map((line) => ({
           quantity: line.quantity,
@@ -107,3 +109,19 @@ export function createStripeGateway(secretKey: string): StripeGateway {
     },
   }
 }
+/** Adresse de livraison saisie sur la page de paiement Stripe (non stockée par TAGGO). */
+export async function retrieveShippingAddress(secretKey: string, sessionId: string): Promise<string | null> {
+  assertTestModeKey(secretKey)
+  const session = (await new Stripe(secretKey).checkout.sessions.retrieve(sessionId)) as unknown as {
+    shipping_details?: ShippingDetails | null
+    collected_information?: { shipping_details?: ShippingDetails | null } | null
+  }
+  const details = session.collected_information?.shipping_details ?? session.shipping_details
+  const address = details?.address
+  if (!address) return null
+  return [details.name, address.line1, address.line2, `${address.postal_code ?? ''} ${address.city ?? ''}`, address.country]
+    .filter((line) => line && line.trim())
+    .join('\n')
+}
+
+type ShippingDetails = { name?: string | null; address?: Record<string, string | null> | null }

@@ -302,12 +302,15 @@ describe('Page contact', () => {
     renderPage('/contact', <ContactPage />)
     await screen.findByRole('heading', { level: 1 })
 
+    fireEvent.change(screen.getByLabelText('Sujet'), { target: { value: 'Taille' } })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Bonjour' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continuer' }))
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'pas-un-email' } })
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
 
     const alerts = screen.getAllByRole('alert')
     expect(alerts.length).toBeGreaterThan(0)
-    expect(screen.getByText('Cette adresse email n’est pas valide.')).toBeInTheDocument()
+    expect(screen.getByText('Il manque le « @ » dans l’adresse email.')).toBeInTheDocument()
     expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true')
   })
 
@@ -317,10 +320,11 @@ describe('Page contact', () => {
     renderPage('/contact', <ContactPage />)
     await screen.findByRole('heading', { level: 1 })
 
-    fireEvent.change(screen.getByLabelText('Prénom'), { target: { value: 'Alex' } })
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'alex@example.com' } })
     fireEvent.change(screen.getByLabelText('Sujet'), { target: { value: 'Taille' } })
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Bonjour' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continuer' }))
+    fireEvent.change(screen.getByLabelText('Prénom'), { target: { value: 'Alex' } })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'alex@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
 
     expect(await screen.findByText(/Ton message a été envoyé/)).toBeInTheDocument()

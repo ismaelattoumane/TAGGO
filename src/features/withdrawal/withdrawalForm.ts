@@ -1,4 +1,5 @@
-import { isValidEmail, sanitizeText } from '../../lib/validators.js'
+import { emailProblem } from '../../lib/fieldErrors.js'
+import { sanitizeText } from '../../lib/validators.js'
 
 /** Mentions imposées par l'article D. 221-5 du Code de la consommation. */
 export const WITHDRAWAL_LINK_LABEL = 'Renoncer au contrat ici'
@@ -25,8 +26,7 @@ export function validateWithdrawal(values: WithdrawalValues): WithdrawalErrors {
   check('fullName', 120, 'Indiquez votre nom et votre prénom.')
   check('orderReference', 80, 'Indiquez la référence ou la date de la commande concernée.')
   check('details', 500, null)
-  if (!isValidEmail(values.email) || values.email.trim().length > 160) {
-    errors.email = 'Cette adresse email n’est pas valide.'
-  }
+  const email = emailProblem(values.email) ?? (values.email.trim().length > 160 ? 'Adresse email trop longue.' : null)
+  if (email) errors.email = email
   return errors
 }

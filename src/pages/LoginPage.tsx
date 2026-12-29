@@ -6,7 +6,8 @@ import { useAuth } from '../context/AuthContext'
 import { signInErrorMessage } from '../features/auth/authErrors'
 import { getSafeAuthDestination } from '../lib/runtime'
 import { usePageSeo } from '../lib/usePageSeo'
-import { isValidEmail, isValidPassword } from '../lib/validators'
+import { PasswordField } from '../features/auth/PasswordField'
+import { emailProblem } from '../lib/fieldErrors'
 
 const DEMO_ACCOUNTS = [
   {
@@ -35,8 +36,10 @@ export function LoginPage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!isValidEmail(email) || !isValidPassword(password)) {
-      setError('Email ou mot de passe invalide.')
+    // Pas de règle de complexité à la connexion : un ancien mot de passe reste valable.
+    const problem = emailProblem(email) ?? (password ? null : 'Saisissez votre mot de passe.')
+    if (problem) {
+      setError(problem)
       return
     }
 
@@ -71,7 +74,7 @@ export function LoginPage() {
           <h1>Connexion</h1>
         </div>
 
-        <form onSubmit={handleSubmit} className="auth-form" noValidate={false}>
+        <form onSubmit={handleSubmit} className="auth-form" noValidate>
           <label htmlFor="login-email">
             Email
             <input
@@ -89,22 +92,8 @@ export function LoginPage() {
             />
           </label>
 
-          <label htmlFor="login-password">
-            Mot de passe
-            <input
-              id="login-password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              aria-required="true"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? 'login-error' : undefined}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="Votre mot de passe"
-            />
-          </label>
+          <PasswordField id="login-password" label="Mot de passe" autoComplete="current-password"
+            value={password} onChange={setPassword} />
 
           {error ? (
             <p id="login-error" role="alert" className="form-error">

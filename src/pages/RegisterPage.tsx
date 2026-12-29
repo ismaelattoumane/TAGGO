@@ -6,7 +6,9 @@ import { useAuth } from '../context/AuthContext'
 import { signUpErrorMessage } from '../features/auth/authErrors'
 import { getSafeAuthDestination } from '../lib/runtime'
 import { usePageSeo } from '../lib/usePageSeo'
-import { isValidEmail, isValidPassword, sanitizeText } from '../lib/validators'
+import { PasswordField } from '../features/auth/PasswordField'
+import { emailProblem, passwordProblem } from '../lib/fieldErrors'
+import { sanitizeText } from '../lib/validators'
 
 export function RegisterPage() {
   usePageSeo({ title: 'Créer un compte — TAGGO', description: 'Créez votre compte TAGGO pour gérer vos vêtements connectés et vos QR codes.', noindex: true })
@@ -15,25 +17,33 @@ export function RegisterPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [step, setStep] = useState(0)
   const { signUp } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const returnTo = new URLSearchParams(location.search).get('returnTo')
   const destination = getSafeAuthDestination(returnTo)
 
+  const problems = [
+    () => (sanitizeText(fullName) ? null : 'Saisissez votre nom.'),
+    () => emailProblem(email),
+    () => passwordProblem(password),
+  ]
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
 
-    const cleanedFullName = sanitizeText(fullName)
-    if (!cleanedFullName || !isValidEmail(email) || !isValidPassword(password)) {
-      setError('Veuillez vérifier le nom, l’email et le mot de passe.')
+    const problem = problems[step]!()
+    setError(problem ?? '')
+    if (problem) return
+    if (step < 2) {
+      setStep(step + 1)
       return
     }
 
     try {
       setLoading(true)
-      setError('')
-      await signUp(email, password, cleanedFullName)
+      await signUp(email, password, sanitizeText(fullName))
       navigate(destination)
     } catch (authError) {
       setError(signUpErrorMessage(authError))
@@ -42,63 +52,42 @@ export function RegisterPage() {
     }
   }
 
+  const fieldProps = {
+    required: true,
+    autoFocus: step > 0,
+    'aria-required': true,
+    'aria-invalid': error ? true : undefined,
+    'aria-describedby': error ? 'register-error' : undefined,
+  } as const
+
   return (
     <AuthShell>
         <div className="brand-block">
           <h1>Créer un compte</h1>
+          <p className="step-count" aria-live="polite">Étape {step + 1} sur 3</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="auth-form">
-          <label htmlFor="register-fullname">
-            Nom complet
-            <input
-              id="register-fullname"
-              name="fullName"
-              type="text"
-              autoComplete="name"
-              required
-              aria-required="true"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? 'register-error' : undefined}
-              value={fullName}
-              onChange={(event) => setFullName(event.target.value)}
-              placeholder="Alex Martin"
-            />
-          </label>
+        <form onSubmit={handleSubmit} className="auth-form" noValidate>
+          {step === 0 ? (
+            <label htmlFor="register-fullname">
+              Comment vous appelez-vous ?
+              <input id="register-fullname" name="fullName" type="text" autoComplete="name" {...fieldProps}
+                value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="Alex Martin" />
+            </label>
+          ) : null}
 
-          <label htmlFor="register-email">
-            Email
-            <input
-              id="register-email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              required
-              aria-required="true"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? 'register-error' : undefined}
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="hello@taggo.com"
-            />
-          </label>
+          {step === 1 ? (
+            <label htmlFor="register-email">
+              Votre email
+              <input id="register-email" name="email" type="email" autoComplete="email" {...fieldProps}
+                value={email} onChange={(event) => setEmail(event.target.value)} placeholder="alex@exemple.fr" />
+            </label>
+          ) : null}
 
-          <label htmlFor="register-password">
-            Mot de passe
-            <input
-              id="register-password"
-              name="password"
-              type="password"
-              autoComplete="new-password"
-              required
-              aria-required="true"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? 'register-error' : undefined}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="Minimum 8 caractères"
-            />
-          </label>
+          {step === 2 ? (
+            <PasswordField id="register-password" label="Choisissez un mot de passe" autoComplete="new-password"
+              showRules value={password} onChange={setPassword} />
+          ) : null}
 
           {error ? (
             <p id="register-error" role="alert" className="form-error">
@@ -107,8 +96,14 @@ export function RegisterPage() {
           ) : null}
 
           <button type="submit" className="primary-button" disabled={loading}>
-            {loading ? 'Création...' : 'S’inscrire'}
+            {step < 2 ? 'Continuer' : loading ? 'Création...' : 'S’inscrire'}
           </button>
+          {step > 0 ? (
+            <button type="button" className="field-toggle" disabled={loading}
+              onClick={() => { setError(''); setStep(step - 1) }}>
+              Retour
+            </button>
+          ) : null}
         </form>
 
         <p className="auth-link">

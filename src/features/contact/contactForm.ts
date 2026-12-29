@@ -1,4 +1,5 @@
-import { isValidEmail, sanitizeText } from '../../lib/validators.js'
+import { emailProblem } from '../../lib/fieldErrors.js'
+import { sanitizeText } from '../../lib/validators.js'
 
 const MAX_NAME_LENGTH = 80
 const MAX_EMAIL_LENGTH = 160
@@ -34,9 +35,9 @@ export function validateContactForm(values: ContactFormValues): ContactFormError
     errors.name = `Ce champ est limité à ${MAX_NAME_LENGTH} caractères.`
   }
 
-  if (!isValidEmail(values.email)) {
-    errors.email = 'Cette adresse email n’est pas valide.'
-  } else if (values.email.trim().length > MAX_EMAIL_LENGTH) {
+  const email = emailProblem(values.email)
+  if (email) errors.email = email
+  else if (values.email.trim().length > MAX_EMAIL_LENGTH) {
     errors.email = `Ce champ est limité à ${MAX_EMAIL_LENGTH} caractères.`
   }
 

@@ -217,7 +217,9 @@ describe('/reset-password', () => {
   it('affiche la règle réellement appliquée par le front', () => {
     renderWithSession()
 
-    expect(screen.getByText(/Minimum 8 caractères, dont une majuscule et un chiffre/i)).toBeInTheDocument()
+    for (const rule of [/8 caractères minimum/, /une majuscule/, /un chiffre/]) {
+      expect(screen.getByText(rule)).toBeInTheDocument()
+    }
   })
 
   it('affiche un état exploitable quand le lien est expiré (session absente)', async () => {
