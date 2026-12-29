@@ -2032,6 +2032,16 @@ $$;
 
 
 --
+-- Name: admin_users; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.admin_users (
+    user_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: contact_attempts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2095,6 +2105,21 @@ CREATE TABLE public.order_items (
     line_total_cents integer,
     CONSTRAINT order_items_product_type_check CHECK ((product_type = ANY (ARRAY['taggo'::text, 'apparel'::text]))),
     CONSTRAINT order_items_quantity_check CHECK ((quantity > 0))
+);
+
+
+--
+-- Name: order_shipments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.order_shipments (
+    order_id uuid NOT NULL,
+    status text NOT NULL,
+    carrier_name text,
+    tracking_number text,
+    tracking_url text,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT order_shipments_status_check CHECK ((status = ANY (ARRAY['shipped'::text, 'delivered'::text])))
 );
 
 
@@ -2350,6 +2375,14 @@ CREATE TABLE public.taggo_scans (
 
 
 --
+-- Name: admin_users admin_users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.admin_users
+    ADD CONSTRAINT admin_users_pkey PRIMARY KEY (user_id);
+
+
+--
 -- Name: contact_attempts contact_attempts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2379,6 +2412,14 @@ ALTER TABLE ONLY public.email_events
 
 ALTER TABLE ONLY public.order_items
     ADD CONSTRAINT order_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: order_shipments order_shipments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.order_shipments
+    ADD CONSTRAINT order_shipments_pkey PRIMARY KEY (order_id);
 
 
 --
@@ -2784,6 +2825,14 @@ CREATE TRIGGER trg_taggo_delete_guard BEFORE DELETE ON public.qr_codes FOR EACH 
 
 
 --
+-- Name: admin_users admin_users_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.admin_users
+    ADD CONSTRAINT admin_users_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: email_events email_events_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2821,6 +2870,14 @@ ALTER TABLE ONLY public.order_items
 
 ALTER TABLE ONLY public.order_items
     ADD CONSTRAINT order_items_variant_id_fkey FOREIGN KEY (variant_id) REFERENCES public.product_variants(id) ON DELETE SET NULL;
+
+
+--
+-- Name: order_shipments order_shipments_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.order_shipments
+    ADD CONSTRAINT order_shipments_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE CASCADE;
 
 
 --
@@ -3061,6 +3118,12 @@ CREATE POLICY "Users can view their own subscriptions" ON public.subscriptions F
 
 
 --
+-- Name: admin_users; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: contact_attempts; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3077,6 +3140,12 @@ ALTER TABLE public.email_events ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: order_shipments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.order_shipments ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: orders; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3588,6 +3657,13 @@ GRANT ALL ON FUNCTION public.transition_taggo(p_qr_id uuid, p_target_status text
 
 
 --
+-- Name: TABLE admin_users; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.admin_users TO service_role;
+
+
+--
 -- Name: TABLE contact_attempts; Type: ACL; Schema: public; Owner: -
 --
 
@@ -3617,6 +3693,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.email_events TO service_role;
 GRANT SELECT ON TABLE public.order_items TO anon;
 GRANT SELECT ON TABLE public.order_items TO authenticated;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.order_items TO service_role;
+
+
+--
+-- Name: TABLE order_shipments; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.order_shipments TO service_role;
 
 
 --
