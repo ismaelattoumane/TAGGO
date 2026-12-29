@@ -1,0 +1,11 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+select plan(5);
+select ok(not has_function_privilege('authenticated', 'public.block_taggos_for_refund(text)', 'execute'), 'client : pas de suspension');
+select ok(not has_table_privilege('authenticated', 'public.taggo_blocks', 'delete'), 'client : ne lève pas une suspension');
+select is(public.block_taggos_for_refund(''), 0, 'référence vide : rien');
+select ok(public.register_rate_limit_hit('t', 'k', 1, 60), '1er appel accepté');
+select ok(not public.register_rate_limit_hit('t', 'k', 1, 60), '2e appel refusé');
+select * from finish();
+rollback;

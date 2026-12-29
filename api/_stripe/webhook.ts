@@ -7,6 +7,7 @@ import { applyPaidRenewal } from '../_lib/subscriptionServer.js'
 import { beginStripeEvent, finishStripeEvent, findOrderForPayment, markOrderPaid, reserveTaggos } from '../_lib/orderServer.js'
 import { processStripeEvent, stripeWebhookHttpStatus } from '../_lib/webhook.js'
 import { buildOrderConfirmedJob, buildDashboardUrl } from '../_lib/emailTriggers.js'
+import { handleRefundEvent, REFUND_EVENT_TYPES } from '../_lib/refunds.js'
 import { loadOrderEmailContext } from '../_lib/orderEmailContext.js'
 import { sendEmail } from '../_lib/emailSend.js'
 import { sendSubscriptionEmail } from '../_lib/lifecycleEmails.js'
@@ -50,6 +51,15 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
     supabase = createServerSupabase(env)
   } catch {
     return failure('stripe_unavailable')
+  }
+
+  if (REFUND_EVENT_TYPES.includes(event.type)) {
+    try {
+      // Sans registre d'événements : la suspension est idempotente, l'avis aussi.
+      return json(200, { ok: true, ...(await handleRefundEvent(supabase, env, event)) })
+    } catch {
+      return json(500, { ok: false, error: 'refund_processing_failed' })
+    }
   }
 
   let outcome: Awaited<ReturnType<typeof processStripeEvent>>

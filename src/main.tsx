@@ -1,6 +1,8 @@
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './styles-polish.css'
+import './styles-polish.css'
 import { AppRouter } from './app/router'
 import { AnimatedFavicon } from './components/AnimatedFavicon'
 import { readCookieConsent } from './features/cookies/cookieConsentState'

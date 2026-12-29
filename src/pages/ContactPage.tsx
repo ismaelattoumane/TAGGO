@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Eyebrow } from '../components/ui/Typography/Typography'
 import { BUSINESS } from '../config/business'
 import { CONTACT_CHANNELS, CONTACT_SECTIONS, CONTACT_UPDATED_AT } from '../content/contact/contactContent'
@@ -34,7 +34,11 @@ type SendState = 'idle' | 'sending' | 'sent' | 'too_many' | 'failed'
 export function ContactPage() {
   usePageSeo({ title: TITLE, description: DESCRIPTION, canonicalPath: '/contact' })
 
-  const [values, setValues] = useState<ContactFormValues>(EMPTY_CONTACT_FORM)
+  const [params] = useSearchParams()
+  const [values, setValues] = useState<ContactFormValues>({
+    ...EMPTY_CONTACT_FORM,
+    subject: (params.get('sujet') ?? '').slice(0, 120),
+  })
   const [errors, setErrors] = useState<ContactFormErrors>({})
   const [state, setState] = useState<SendState>('idle')
   const [website, setWebsite] = useState('')

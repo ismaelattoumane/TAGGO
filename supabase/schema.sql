@@ -379,6 +379,28 @@ $$;
 
 
 --
+-- Name: block_taggos_for_refund(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.block_taggos_for_refund(p_payment_intent text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare blocked integer;
+begin
+  insert into public.taggo_blocks (qr_code_id, reason)
+  select a.qr_code_id, 'refund'
+  from public.orders o
+  join public.taggo_assignments a on a.order_id = o.id
+  where p_payment_intent <> '' and o.stripe_payment_intent_id = p_payment_intent
+  on conflict (qr_code_id) do nothing;
+  get diagnostics blocked = row_count;
+  return blocked;
+end;
+$$;
+
+
+--
 -- Name: orders; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1547,6 +1569,28 @@ $$;
 
 
 --
+-- Name: register_rate_limit_hit(text, text, integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.register_rate_limit_hit(p_bucket text, p_key_hash text, p_max integer, p_window_seconds integer) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  perform pg_advisory_xact_lock(hashtext(p_bucket || p_key_hash));
+  delete from public.rate_limit_hits where created_at < now() - interval '24 hours';
+  if (select count(*) from public.rate_limit_hits
+      where bucket = p_bucket and key_hash = p_key_hash
+        and created_at > now() - make_interval(secs => p_window_seconds)) >= p_max then
+    return false;
+  end if;
+  insert into public.rate_limit_hits (bucket, key_hash) values (p_bucket, p_key_hash);
+  return true;
+end;
+$$;
+
+
+--
 -- Name: renew_taggo_subscription(uuid, uuid, timestamp with time zone, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1937,14 +1981,12 @@ CREATE FUNCTION public.taggo_subscription_allows_public(p_qr_id uuid) RETURNS bo
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select exists (
-    select 1
-    from public.subscriptions s
-    where s.qr_code_id = p_qr_id
-      and s.status = 'active'
-      and s.ends_at is not null
-      and s.ends_at > now()
-  );
+  select not exists (select 1 from public.taggo_blocks b where b.qr_code_id = p_qr_id)
+    and exists (
+      select 1 from public.subscriptions s
+      where s.qr_code_id = p_qr_id and s.status = 'active'
+        and s.ends_at is not null and s.ends_at > now()
+    );
 $$;
 
 
@@ -2146,6 +2188,32 @@ CREATE VIEW public.public_taggo_cards AS
 
 
 --
+-- Name: rate_limit_hits; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rate_limit_hits (
+    id bigint NOT NULL,
+    bucket text NOT NULL,
+    key_hash text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: rate_limit_hits_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.rate_limit_hits ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.rate_limit_hits_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: stripe_webhook_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2244,6 +2312,17 @@ CREATE TABLE public.taggo_assignments (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     order_id uuid,
     CONSTRAINT taggo_assignments_status_check CHECK ((status = ANY (ARRAY['reserved'::text, 'assigned'::text, 'cancelled'::text])))
+);
+
+
+--
+-- Name: taggo_blocks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.taggo_blocks (
+    qr_code_id uuid NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -2383,6 +2462,14 @@ ALTER TABLE ONLY public.qr_codes
 
 
 --
+-- Name: rate_limit_hits rate_limit_hits_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rate_limit_hits
+    ADD CONSTRAINT rate_limit_hits_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: stripe_webhook_events stripe_webhook_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2452,6 +2539,14 @@ ALTER TABLE ONLY public.taggo_assignments
 
 ALTER TABLE ONLY public.taggo_assignments
     ADD CONSTRAINT taggo_assignments_qr_code_id_key UNIQUE (qr_code_id);
+
+
+--
+-- Name: taggo_blocks taggo_blocks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.taggo_blocks
+    ADD CONSTRAINT taggo_blocks_pkey PRIMARY KEY (qr_code_id);
 
 
 --
@@ -2654,6 +2749,13 @@ CREATE INDEX idx_taggo_scans_qr_code_id_scanned_at ON public.taggo_scans USING b
 
 
 --
+-- Name: rate_limit_hits_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX rate_limit_hits_idx ON public.rate_limit_hits USING btree (bucket, key_hash, created_at);
+
+
+--
 -- Name: withdrawal_requests_created_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2815,6 +2917,14 @@ ALTER TABLE ONLY public.taggo_assignments
 
 ALTER TABLE ONLY public.taggo_assignments
     ADD CONSTRAINT taggo_assignments_qr_code_id_fkey FOREIGN KEY (qr_code_id) REFERENCES public.qr_codes(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: taggo_blocks taggo_blocks_qr_code_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.taggo_blocks
+    ADD CONSTRAINT taggo_blocks_qr_code_id_fkey FOREIGN KEY (qr_code_id) REFERENCES public.qr_codes(id) ON DELETE CASCADE;
 
 
 --
@@ -3005,6 +3115,12 @@ ALTER TABLE public.public_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.qr_codes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: rate_limit_hits; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.rate_limit_hits ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: stripe_webhook_events; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3033,6 +3149,12 @@ ALTER TABLE public.subscriptions_unattached_archive ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.taggo_assignments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: taggo_blocks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.taggo_blocks ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: taggo_scan_settings; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3146,6 +3268,14 @@ GRANT ALL ON FUNCTION public.begin_email_event(p_dedupe_key text, p_email_type t
 
 REVOKE ALL ON FUNCTION public.begin_stripe_event(p_stripe_event_id text, p_event_type text, p_order_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.begin_stripe_event(p_stripe_event_id text, p_event_type text, p_order_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION block_taggos_for_refund(p_payment_intent text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.block_taggos_for_refund(p_payment_intent text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.block_taggos_for_refund(p_payment_intent text) TO service_role;
 
 
 --
@@ -3365,6 +3495,14 @@ GRANT ALL ON FUNCTION public.register_contact_attempt(p_key_hash text) TO servic
 
 
 --
+-- Name: FUNCTION register_rate_limit_hit(p_bucket text, p_key_hash text, p_max integer, p_window_seconds integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.register_rate_limit_hit(p_bucket text, p_key_hash text, p_max integer, p_window_seconds integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.register_rate_limit_hit(p_bucket text, p_key_hash text, p_max integer, p_window_seconds integer) TO service_role;
+
+
+--
 -- Name: FUNCTION renew_taggo_subscription(p_qr_id uuid, p_owner_id uuid, p_starts_at timestamp with time zone, p_stripe_subscription_id text, p_stripe_price_id text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -3526,6 +3664,22 @@ GRANT SELECT ON TABLE public.public_taggo_cards TO service_role;
 
 
 --
+-- Name: TABLE rate_limit_hits; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.rate_limit_hits TO service_role;
+
+
+--
+-- Name: SEQUENCE rate_limit_hits_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON SEQUENCE public.rate_limit_hits_id_seq TO anon;
+GRANT ALL ON SEQUENCE public.rate_limit_hits_id_seq TO authenticated;
+GRANT ALL ON SEQUENCE public.rate_limit_hits_id_seq TO service_role;
+
+
+--
 -- Name: TABLE stripe_webhook_events; Type: ACL; Schema: public; Owner: -
 --
 
@@ -3559,6 +3713,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.subscriptions_unattached_archi
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.taggo_assignments TO service_role;
+
+
+--
+-- Name: TABLE taggo_blocks; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.taggo_blocks TO service_role;
 
 
 --
