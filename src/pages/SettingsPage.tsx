@@ -1,3 +1,4 @@
+import { AccountDataPanel } from '../features/account/AccountDataPanel'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { DashboardLayout } from '../components/DashboardLayout'
@@ -230,12 +231,13 @@ export function SettingsPage() {
           </div>
         </div>
         <p className="topbar-subtitle">
-          L’abonnement TAGGO est rattaché à chaque TAGGO, pas au compte : la première année est incluse avec l’achat, puis un renouvellement annuel est nécessaire. Le statut, les dates et le renouvellement automatique de chaque TAGGO sont affichés sur la page de ce TAGGO, dans votre tableau de bord.
+          L’abonnement TAGGO est rattaché à chaque TAGGO, pas au compte : la première année est incluse avec l’achat, puis un renouvellement annuel est nécessaire. Le statut, les dates et le renouvellement de chaque TAGGO sont affichés sur la page de ce TAGGO, dans votre tableau de bord.
         </p>
         <p className="topbar-subtitle" style={{ marginTop: '0.75rem' }}>
           Le tarif de renouvellement n’est pas encore défini : aucun renouvellement ne peut être effectué pour le moment.
         </p>
       </section>
+      {user && mode === 'supabase' ? <AccountDataPanel userId={user.id} /> : null}
     </DashboardLayout>
   )
 }

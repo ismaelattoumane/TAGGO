@@ -214,6 +214,11 @@ export function PublicQrPage() {
         ) : null}
         <p className="public-footer">Powered by TAGGO</p>
       </section>
+      <p style={{ textAlign: 'center', fontSize: '0.875rem' }}>
+        <a href={`${import.meta.env.BASE_URL}contact?sujet=${encodeURIComponent(`Signalement du lien ${tag ?? ''}`)}`}>
+          Signaler ce lien
+        </a>
+      </p>
     </main>
   )
 }

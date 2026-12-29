@@ -1,3 +1,4 @@
+import { allowRequest } from './_lib/rateLimit.js'
 import { resolveAction } from './_lib/http.js'
 import type { ApiRequest, ApiResponse } from './_lib/types.js'
 import { adapt } from './_lib/vercelAdapter.js'
@@ -10,7 +11,9 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
     case 'config':
       return stripeConfig(req)
     case 'create-checkout-session':
-      return createCheckoutSession(req)
+      return (await allowRequest(req, 'checkout', 10, 600))
+        ? createCheckoutSession(req)
+        : { status: 429, body: { ok: false, error: 'too_many_requests' } }
     case 'webhook':
       return webhook(req)
     default:

@@ -1,0 +1,32 @@
+/* Finitions transversales : lisibilité, clavier, tactile. */
+h1, h2, h3 { text-wrap: balance; }
+p, li { text-wrap: pretty; }
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid var(--navy, #0b1320);
+  outline-offset: 3px;
+}
+
+:where(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  min-height: 44px;
+  border-radius: 10px;
+  font: inherit;
+}
+
+:where(input, select, textarea)[aria-invalid='true'] { border: 2px solid #b42318; }
+:where(button):disabled { opacity: 0.6; cursor: not-allowed; }
+
+@media (pointer: coarse) {
+  :where(button, .primary-button, .ghost-button, .link-button) { min-height: 44px; }
+}
+
+.panel { box-shadow: 0 1px 2px rgb(11 19 32 / 6%), 0 8px 24px rgb(11 19 32 / 6%); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
