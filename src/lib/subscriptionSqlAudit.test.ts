@@ -425,11 +425,14 @@ describe('audit SQL — order des migrations', () => {
       '20260931130000_taggo_hardening_followup.sql': ['reserve_taggos_for_paid_order'],
       '20260931141000_step141_security_corrections.sql': ['get_public_taggo_state'],
       '20261106000000_stripe_webhook_recovery.sql': ['reserve_taggos_for_paid_order'],
+      // Ajoute le blocage après remboursement ; la règle d'échéance est inchangée.
+      '20261230000000_refund_blocks_and_rate_limits.sql': ['taggo_subscription_allows_public'],
     }
     expect(Object.keys(justifiedShadows)).toEqual([
       '20260931130000_taggo_hardening_followup.sql',
       '20260931141000_step141_security_corrections.sql',
       '20261106000000_stripe_webhook_recovery.sql',
+      '20261230000000_refund_blocks_and_rate_limits.sql',
     ])
 
     const defined = [...migration.matchAll(/create or replace function public\.(\w+)/g)].map((m) => m[1])

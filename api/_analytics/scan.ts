@@ -1,4 +1,5 @@
 import { recordTaggoScan, type RecordScanOutcome } from '../_lib/analyticsServer.js'
+import { allowRequest } from '../_lib/rateLimit.js'
 import { isServerDatabaseConfigured, readServerEnv } from '../_lib/env.js'
 import { json } from '../_lib/http.js'
 import { createServerSupabase } from '../_lib/supabaseAdmin.js'
@@ -39,7 +40,8 @@ export default async function handler(req: ApiRequest): Promise<ApiResponse> {
 
   let outcome: RecordScanOutcome = 'unavailable'
 
-  if (isServerDatabaseConfigured(env)) {
+  // Au-delà du seuil, le scan n'est simplement pas compté : la page reste affichée.
+  if (isServerDatabaseConfigured(env) && (await allowRequest(req, 'scan', 60, 60))) {
     try {
       outcome = await recordTaggoScan(createServerSupabase(env), rawPublicId)
     } catch {
