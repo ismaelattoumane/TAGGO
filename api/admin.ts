@@ -10,7 +10,7 @@ import type { ApiRequest, ApiResponse } from './_lib/types.js'
 import { adapt } from './_lib/vercelAdapter.js'
 
 /**
- * /api/admin?action=… — administration (produits, commandes, expéditions).
+ * /api/admin?action=… — administration (produits, commandes, TAGGO, rétractations).
  *
  * Chaque appel exige : un jeton Supabase valide, un compte inscrit dans
  * `admin_users` et une session validée en double authentification (aal2).
@@ -74,6 +74,58 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
       .order('paid_at', { ascending: false })
       .limit(100)
     return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true, orders: data })
+  }
+
+  if (method === 'GET' && action === 'taggos') {
+    const [codes, blocks] = await Promise.all([
+      client.from('qr_codes').select('id, public_id, lifecycle_status, owner_id').order('created_at', { ascending: false }).limit(500),
+      client.from('taggo_blocks').select('qr_code_id'),
+    ])
+    if (codes.error || blocks.error) return json(503, { ok: false, error: 'unavailable' })
+    const blocked = new Set((blocks.data ?? []).map((row: { qr_code_id: string }) => row.qr_code_id))
+    // L'identifiant du propriétaire ne sort pas : seul « attribué ou non » est utile.
+    const taggos = (codes.data ?? []).map((row: { id: string; public_id: string; lifecycle_status: string; owner_id: string | null }) => ({
+      id: row.id,
+      public_id: row.public_id,
+      lifecycle_status: row.lifecycle_status,
+      owned: row.owner_id !== null,
+      blocked: blocked.has(row.id),
+    }))
+    return json(200, { ok: true, taggos })
+  }
+
+  if (method === 'POST' && action === 'block') {
+    if (typeof body.qrId !== 'string' || !isUuid(body.qrId) || typeof body.blocked !== 'boolean') {
+      return json(400, { ok: false, error: 'invalid_request' })
+    }
+    const { error } = body.blocked
+      ? await client.from('taggo_blocks').upsert({ qr_code_id: body.qrId, reason: 'admin' })
+      : await client.from('taggo_blocks').delete().eq('qr_code_id', body.qrId)
+    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true })
+  }
+
+  if (method === 'POST' && action === 'stock') {
+    const quantity = body.quantity
+    if (!Number.isInteger(quantity) || (quantity as number) < 1 || (quantity as number) > 50) {
+      return json(400, { ok: false, error: 'invalid_request' })
+    }
+    const { error } = await client.rpc('provision_taggo_stock', { p_quantity: quantity })
+    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true })
+  }
+
+  if (method === 'GET' && action === 'withdrawals') {
+    const { data, error } = await client
+      .from('withdrawal_requests')
+      .select('id, created_at, full_name, email, order_reference, details, handled_at')
+      .order('created_at', { ascending: false })
+      .limit(100)
+    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true, withdrawals: data })
+  }
+
+  if (method === 'POST' && action === 'handled') {
+    if (typeof body.id !== 'string' || !isUuid(body.id)) return json(400, { ok: false, error: 'invalid_request' })
+    const { error } = await client.from('withdrawal_requests').update({ handled_at: new Date().toISOString() }).eq('id', body.id)
+    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true })
   }
 
   const orderId = typeof body.orderId === 'string' ? body.orderId : String(req.query?.order_id ?? '')

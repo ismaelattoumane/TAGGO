@@ -6,6 +6,8 @@ import { ProtectedRoute } from '../components/ProtectedRoute'
 import { DashboardPage } from '../pages/DashboardPage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
+import { isAdminHost, isProductionHost } from '../lib/productionHost'
+import { adminRoutes } from './adminRoutes'
 import { AdminPage } from '../pages/AdminPage'
 import { PublicQrPage } from '../pages/PublicQrPage'
 import { WithdrawalPage } from '../pages/WithdrawalPage'
@@ -48,7 +50,9 @@ function RootWithAnalyticsGuard() {
   return <App />
 }
 
-const router = createBrowserRouter([
+const hostname = window.location.hostname
+
+const router = createBrowserRouter(isAdminHost(hostname) ? adminRoutes : [
   {
     path: '/',
     element: <RootWithAnalyticsGuard />,
@@ -63,7 +67,9 @@ const router = createBrowserRouter([
       { path: 'legal/notice', element: <LegalNoticePage /> },
       { path: 'legal/cookies', element: <LegalCookiesPage /> },
       { path: 'retractation', element: <WithdrawalPage /> },
-      { path: 'admin', element: <AdminPage /> },
+      // Hors production seulement (staging, local) : en production, l'admin vit
+      // à la racine de admin.taggo.space et `/admin` n'existe pas.
+      ...(isProductionHost(hostname) ? [] : [{ path: 'admin', element: <AdminPage /> }]),
       { path: 'shipping', element: <ShippingPage /> },
       { path: 'about', element: <AboutPage /> },
       { path: 'faq', element: <FaqPage /> },

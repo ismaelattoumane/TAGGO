@@ -13,3 +13,8 @@ function isLocalHost(hostname: string): boolean {
 export function shouldBlockIndexing(hostname: string): boolean {
   return !isProductionHost(hostname) && !isLocalHost(hostname)
 }
+
+/** `admin.taggo.space` (ou tout hôte `admin.…`) : site d'administration seul, à la racine. */
+export function isAdminHost(hostname: string): boolean {
+  return hostname.startsWith('admin.')
+}
