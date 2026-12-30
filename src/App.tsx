@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { Analytics } from '@vercel/analytics/react'
 import { AuthProvider } from './context/AuthContext'
@@ -30,11 +30,6 @@ function App() {
       if (changed) setPriceVersion(1)
     })
   }, [])
-
-  // Sur admin.taggo.space, la racine mène à l'administration.
-  if (window.location.hostname.startsWith('admin.') && location.pathname === '/') {
-    return <Navigate to="/admin" replace />
-  }
 
   return (
     <AuthProvider>

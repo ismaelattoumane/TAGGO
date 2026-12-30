@@ -3,18 +3,25 @@ import { useAuth } from '../context/AuthContext'
 import { MfaGate } from '../features/admin/MfaGate'
 import { OrdersPanel } from '../features/admin/OrdersPanel'
 import { ProductsPanel } from '../features/admin/ProductsPanel'
+import { TaggosPanel } from '../features/admin/TaggosPanel'
+import { WithdrawalsPanel } from '../features/admin/WithdrawalsPanel'
 import { signInErrorMessage } from '../features/auth/authErrors'
 import { PasswordField } from '../features/auth/PasswordField'
 import { emailProblem } from '../lib/fieldErrors'
 import { usePageSeo } from '../lib/usePageSeo'
 
-const TABS = [['orders', 'Commandes'], ['products', 'Produits et prix']] as const
+const TABS = [
+  ['orders', 'Commandes', OrdersPanel],
+  ['products', 'Produits et prix', ProductsPanel],
+  ['taggos', 'TAGGO', TaggosPanel],
+  ['withdrawals', 'Rétractations', WithdrawalsPanel],
+] as const
 
 /** admin.taggo.space. L'accès aux données est contrôlé par `api/admin`, pas par cette page. */
 export function AdminPage() {
   usePageSeo({ title: 'Administration — TAGGO', description: 'Administration TAGGO.', noindex: true })
   const { user, loading, signIn, signOut } = useAuth()
-  const [tab, setTab] = useState<'orders' | 'products'>('orders')
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>('orders')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -58,7 +65,7 @@ export function AdminPage() {
               </button>
             ))}
           </nav>
-          {tab === 'orders' ? <OrdersPanel /> : <ProductsPanel />}
+          {TABS.map(([id, , Panel]) => (tab === id ? <Panel key={id} /> : null))}
         </MfaGate>
       )}
     </main>

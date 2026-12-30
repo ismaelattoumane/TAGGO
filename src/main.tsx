@@ -2,11 +2,10 @@ import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import './styles-polish.css'
-import './styles-polish.css'
 import { AppRouter } from './app/router'
 import { AnimatedFavicon } from './components/AnimatedFavicon'
 import { readCookieConsent } from './features/cookies/cookieConsentState'
-import { shouldBlockIndexing } from './lib/productionHost'
+import { isAdminHost, shouldBlockIndexing } from './lib/productionHost'
 import { applyAnalyticsConsent } from './features/cookies/googleAnalytics'
 
 /**
@@ -26,7 +25,8 @@ if (shouldBlockIndexing(window.location.hostname)) {
 }
 
 try {
-  applyAnalyticsConsent(readCookieConsent(window.localStorage)?.analytics ?? false)
+  // Aucune mesure d'audience sur l'administration.
+  if (!isAdminHost(window.location.hostname)) applyAnalyticsConsent(readCookieConsent(window.localStorage)?.analytics ?? false)
 } catch {
   // Stockage bloqué : aucun consentement connu, donc aucun chargement.
 }
