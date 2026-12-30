@@ -197,6 +197,8 @@ describe('audit de sécurité — surface serveur', () => {
       // Administration : jeton, rôle en base et double authentification.
       'api/admin.ts',
       'api/analytics.ts',
+      // Lecture publique du catalogue (aucune donnée personnelle).
+      'api/catalog.ts',
       // Formulaire de contact : seul envoi déclenchable sans compte.
       'api/contact.ts',
       'api/cron/reconcile-paid-orders.ts',

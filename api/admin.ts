@@ -45,12 +45,66 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
   const method = (req.method ?? 'GET').toUpperCase()
   const body = (method === 'POST' ? (jsonBody(req) ?? {}) : {}) as Record<string, unknown>
 
+  if (method === 'GET' && action === 'stats') {
+    const [orders, shipments, stock, withdrawals] = await Promise.all([
+      client.from('orders').select('subtotal_cents, status').not('paid_at', 'is', null).limit(1000),
+      client.from('order_shipments').select('order_id', { count: 'exact', head: true }),
+      client.from('qr_codes').select('id', { count: 'exact', head: true }).is('owner_id', null),
+      client.from('withdrawal_requests').select('id', { count: 'exact', head: true }).is('handled_at', null),
+    ])
+    if (orders.error || shipments.error || stock.error || withdrawals.error) return json(503, { ok: false, error: 'unavailable' })
+    const paid = (orders.data ?? []) as { subtotal_cents: number; status: string }[]
+    return json(200, {
+      ok: true,
+      stats: {
+        orders: paid.length,
+        revenueCents: paid.filter((order) => order.status !== 'refunded').reduce((sum, order) => sum + order.subtotal_cents, 0),
+        toShip: Math.max(0, paid.length - (shipments.count ?? 0)),
+        stock: stock.count ?? 0,
+        withdrawals: withdrawals.count ?? 0,
+      },
+    })
+  }
+
+  if (method === 'GET' && action === 'settings') {
+    const { data, error } = await client.from('site_settings').select('value').eq('key', 'announcement').maybeSingle()
+    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true, announcement: (data as { value: string } | null)?.value ?? '' })
+  }
+
+  if (method === 'POST' && action === 'settings') {
+    const value = body.announcement
+    if (typeof value !== 'string' || value.length > 200) return json(400, { ok: false, error: 'invalid_request' })
+    const { error } = await client.from('site_settings').upsert({ key: 'announcement', value: value.trim(), updated_at: new Date().toISOString() })
+    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true })
+  }
+
+  if (method === 'POST' && action === 'product') {
+    const { productId, name, shortDescription, description, status } = body
+    if (
+      typeof productId !== 'string' || !isUuid(productId) ||
+      typeof name !== 'string' || !name.trim() || name.length > 120 ||
+      typeof shortDescription !== 'string' || shortDescription.length > 200 ||
+      typeof description !== 'string' || description.length > 2000 ||
+      (status !== 'active' && status !== 'draft')
+    ) {
+      return json(400, { ok: false, error: 'invalid_request' })
+    }
+    const { error } = await client
+      .from('products')
+      .update({ name: name.trim(), short_description: shortDescription.trim(), description: description.trim(), status, updated_at: new Date().toISOString() })
+      .eq('id', productId)
+    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true })
+  }
+
   if (method === 'GET' && action === 'products') {
     const { data, error } = await client
       .from('product_variants')
       .select('id, size, color, price_cents, available, product:products(name, status)')
       .order('id')
-    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true, variants: data })
+    const products = await client.from('products').select('id, name, short_description, description, status').order('slug')
+    return error || products.error
+      ? json(503, { ok: false, error: 'unavailable' })
+      : json(200, { ok: true, variants: data, products: products.data })
   }
 
   if (method === 'POST' && action === 'price') {
