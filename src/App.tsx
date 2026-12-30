@@ -4,7 +4,7 @@ import { Analytics } from '@vercel/analytics/react'
 import { AuthProvider } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
 import { filterVercelEvent } from './features/cookies/vercelAnalytics'
-import { loadLivePrices } from './features/shop/livePrices'
+import { getAnnouncement, refreshCatalog } from './features/shop/liveCatalog'
 import { recordCurrentAppPath } from './lib/navigation'
 import './styles/tokens.css'
 import './components/Alert.css'
@@ -24,16 +24,17 @@ function App() {
     recordCurrentAppPath(location.pathname)
   }, [location.pathname])
 
-  const [priceVersion, setPriceVersion] = useState(0)
+  const [catalogVersion, setCatalogVersion] = useState(0)
   useEffect(() => {
-    void loadLivePrices().then((changed) => {
-      if (changed) setPriceVersion(1)
+    void refreshCatalog().then((changed) => {
+      if (changed) setCatalogVersion((version) => version + 1)
     })
   }, [])
 
   return (
     <AuthProvider>
-      <CartProvider key={priceVersion}>
+      <CartProvider key={catalogVersion}>
+        {getAnnouncement() ? <p className="announcement" role="status">{getAnnouncement()}</p> : null}
         <Outlet />
         <Analytics beforeSend={filterVercelEvent} />
       </CartProvider>

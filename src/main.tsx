@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './styles-polish.css'
 import './styles-system.css'
+import { applyCachedCatalog } from './features/shop/liveCatalog'
 import { AppRouter } from './app/router'
 import { AnimatedFavicon } from './components/AnimatedFavicon'
 import { readCookieConsent } from './features/cookies/cookieConsentState'
@@ -31,6 +32,9 @@ try {
 } catch {
   // Stockage bloqué : aucun consentement connu, donc aucun chargement.
 }
+
+// Dernière version connue du catalogue : affichée sans attendre le réseau.
+applyCachedCatalog()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
