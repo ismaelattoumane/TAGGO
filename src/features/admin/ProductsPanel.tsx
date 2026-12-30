@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { adminFetch } from './adminApi'
+import { ProductForm, type AdminProduct } from './ProductForm'
 
 type Variant = {
   id: string
@@ -51,15 +52,24 @@ function VariantForm({ variant }: { variant: Variant }) {
 
 export function ProductsPanel() {
   const [variants, setVariants] = useState<Variant[] | null>(null)
+  const [products, setProducts] = useState<AdminProduct[]>([])
   const [error, setError] = useState('')
 
   useEffect(() => {
-    adminFetch<{ variants: Variant[] }>('products')
-      .then((data) => setVariants(data.variants))
+    adminFetch<{ variants: Variant[]; products?: AdminProduct[] }>('products')
+      .then((data) => {
+        setVariants(data.variants)
+        setProducts(data.products ?? [])
+      })
       .catch(() => setError('Produits indisponibles.'))
   }, [])
 
   if (error) return <p role="alert">{error}</p>
   if (!variants) return <p role="status">Chargement…</p>
-  return <div className="admin-grid">{variants.map((variant) => <VariantForm key={variant.id} variant={variant} />)}</div>
+  return (
+    <div className="admin-grid">
+      {products.map((product) => <ProductForm key={product.id} product={product} />)}
+      {variants.map((variant) => <VariantForm key={variant.id} variant={variant} />)}
+    </div>
+  )
 }
