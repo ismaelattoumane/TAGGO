@@ -5,10 +5,12 @@ import { OrdersPanel } from '../features/admin/OrdersPanel'
 import { ProductsPanel } from '../features/admin/ProductsPanel'
 import { TaggosPanel } from '../features/admin/TaggosPanel'
 import { WithdrawalsPanel } from '../features/admin/WithdrawalsPanel'
+import { TaggoWordmark } from '../features/landing/TaggoWordmark'
 import { signInErrorMessage } from '../features/auth/authErrors'
 import { PasswordField } from '../features/auth/PasswordField'
 import { emailProblem } from '../lib/fieldErrors'
 import { usePageSeo } from '../lib/usePageSeo'
+import '../styles/dashboard.css'
 
 const TABS = [
   ['orders', 'Commandes', OrdersPanel],
@@ -38,14 +40,18 @@ export function AdminPage() {
     }
   }
 
-  return (
-    <main className="admin">
-      <header className="admin-header">
-        <h1>Administration TAGGO</h1>
-        {user ? <button type="button" className="ghost-button" onClick={() => void signOut()}>Se déconnecter</button> : null}
-      </header>
+  const brand = (
+    <div className="brand-block">
+      <span className="dashboard-brand"><TaggoWordmark className="dashboard-brand__logo" title="TAGGO" /></span>
+    </div>
+  )
 
-      {loading ? <p role="status">Chargement…</p> : !user ? (
+  if (loading) return <p role="status" className="admin-loading">Chargement…</p>
+
+  if (!user) {
+    return (
+      <main className="admin admin--gate">
+        <h1>Administration TAGGO</h1>
         <form className="auth-form panel" onSubmit={login} noValidate>
           <label htmlFor="admin-email">
             Email
@@ -55,19 +61,38 @@ export function AdminPage() {
           {error ? <p role="alert" className="form-error">{error}</p> : null}
           <button type="submit" className="primary-button">Se connecter</button>
         </form>
-      ) : (
+      </main>
+    )
+  }
+
+  const title = TABS.find(([id]) => id === tab)![1]
+
+  return (
+    <main className="dashboard-shell admin-shell">
+      <aside className="sidebar">
+        {brand}
+        <nav className="nav" aria-label="Sections">
+          {TABS.map(([id, label]) => (
+            <button key={id} type="button" className={`nav-item${tab === id ? ' active' : ''}`}
+              aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
+        </nav>
+        <button type="button" className="ghost-button sidebar-sign-out" onClick={() => void signOut()}>
+          Se déconnecter
+        </button>
+      </aside>
+
+      <section className="main-panel admin">
+        <header>
+          <p className="admin-eyebrow">Administration TAGGO</p>
+          <h1>{title}</h1>
+        </header>
         <MfaGate key={user.id}>
-          <nav aria-label="Sections" className="admin-tabs">
-            {TABS.map(([id, label]) => (
-              <button key={id} type="button" className={tab === id ? 'primary-button' : 'ghost-button'}
-                aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
-                {label}
-              </button>
-            ))}
-          </nav>
           {TABS.map(([id, , Panel]) => (tab === id ? <Panel key={id} /> : null))}
         </MfaGate>
-      )}
+      </section>
     </main>
   )
 }

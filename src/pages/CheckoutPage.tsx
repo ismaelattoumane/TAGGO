@@ -144,7 +144,7 @@ export function CheckoutPage() {
               <Card as="section" className="shop-checkout__form-card" aria-labelledby="checkout-customer-heading">
                 <h2 id="checkout-customer-heading">Informations client</h2>
                 <p className="shop-checkout__hint">
-                  Les informations de livraison seront demandées au moment de la livraison.
+                  L’adresse de livraison vous sera demandée sur la page de paiement sécurisée Stripe.
                 </p>
 
                 <form

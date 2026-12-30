@@ -69,7 +69,7 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
   if (method === 'GET' && action === 'orders') {
     const { data, error } = await client
       .from('orders')
-      .select('id, paid_at, subtotal_cents, order_items(quantity, product:products(name), variant:product_variants(size, color)), shipment:order_shipments(status, carrier_name, tracking_number)')
+      .select('id, paid_at, subtotal_cents, order_items(quantity, product_type, product:products(name), variant:product_variants(size, color)), shipment:order_shipments(status, carrier_name, tracking_number)')
       .not('paid_at', 'is', null)
       .order('paid_at', { ascending: false })
       .limit(100)
