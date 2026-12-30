@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { adminFetch } from './adminApi'
+import { useAdminAction } from './actions'
 
 export type AdminProduct = {
   id: string
@@ -17,19 +17,24 @@ export function ProductForm({ product }: { product: AdminProduct }) {
     status: product.status,
   })
   const [message, setMessage] = useState('')
+  const run = useAdminAction()
   const set = (field: keyof typeof values) => (event: { target: { value: string } }) =>
     setValues((current) => ({ ...current, [field]: event.target.value }))
   const id = (field: string) => `${field}-${product.id}`
 
-  async function save(event: FormEvent) {
+  function save(event: FormEvent) {
     event.preventDefault()
     if (!values.name.trim()) return setMessage('Le nom du produit est obligatoire.')
-    try {
-      await adminFetch('product', { productId: product.id, ...values })
-      setMessage('Enregistré. Visible sur le site en moins d’une minute.')
-    } catch {
-      setMessage('Enregistrement impossible. Réessayez.')
-    }
+    setMessage('')
+    run({
+      question: `Publier la fiche « ${values.name} » sur le site ?`,
+      action: 'product', body: { productId: product.id, ...values },
+      undo: {
+        action: 'product',
+        body: { productId: product.id, name: product.name, shortDescription: product.short_description ?? '', description: product.description ?? '', status: product.status },
+      },
+      done: 'Fiche publiée. Visible en une minute environ.',
+    })
   }
 
   return (

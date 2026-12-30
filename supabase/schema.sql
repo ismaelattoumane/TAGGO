@@ -652,6 +652,23 @@ $$;
 
 
 --
+-- Name: freeze_taggo_public_id(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.freeze_taggo_public_id() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  if new.public_id is distinct from old.public_id then
+    raise exception 'taggo_public_id_is_permanent' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+
+--
 -- Name: generate_taggo_public_id(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2247,8 +2264,8 @@ CREATE TABLE public.site_settings (
     key text NOT NULL,
     value text DEFAULT ''::text NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT site_settings_key_check CHECK ((key = 'announcement'::text)),
-    CONSTRAINT site_settings_value_check CHECK ((char_length(value) <= 200))
+    CONSTRAINT site_settings_key_check CHECK ((key = ANY (ARRAY['announcement'::text, 'business'::text, 'faq'::text, 'legal_terms'::text, 'legal_privacy'::text, 'legal_notice'::text, 'legal_cookies'::text, 'legal_shipping'::text]))),
+    CONSTRAINT site_settings_value_check CHECK ((char_length(value) <= 30000))
 );
 
 
@@ -2823,6 +2840,13 @@ CREATE INDEX rate_limit_hits_idx ON public.rate_limit_hits USING btree (bucket, 
 --
 
 CREATE INDEX withdrawal_requests_created_idx ON public.withdrawal_requests USING btree (created_at);
+
+
+--
+-- Name: qr_codes trg_freeze_taggo_public_id; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_freeze_taggo_public_id BEFORE UPDATE ON public.qr_codes FOR EACH ROW EXECUTE FUNCTION public.freeze_taggo_public_id();
 
 
 --
@@ -3429,6 +3453,14 @@ GRANT ALL ON FUNCTION public.finish_email_event(p_dedupe_key text, p_status text
 
 REVOKE ALL ON FUNCTION public.finish_stripe_event(p_stripe_event_id text, p_status text, p_detail text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.finish_stripe_event(p_stripe_event_id text, p_status text, p_detail text) TO service_role;
+
+
+--
+-- Name: FUNCTION freeze_taggo_public_id(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.freeze_taggo_public_id() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.freeze_taggo_public_id() TO service_role;
 
 
 --

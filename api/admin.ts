@@ -1,3 +1,4 @@
+import { readDetails, SETTING_KEYS } from './_lib/adminDetails.js'
 import { isUuid } from './_lib/catalogTypes.js'
 import { sendEmail } from './_lib/emailSend.js'
 import { buildDashboardUrl, buildOrderDeliveredJob, buildOrderShippedJob } from './_lib/emailTriggers.js'
@@ -66,15 +67,25 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
     })
   }
 
+  if (method === 'GET') {
+    const id = String(req.query?.id ?? req.query?.order_id ?? '')
+    const details = await readDetails(client, action, id)
+    if (details) return details
+  }
+
   if (method === 'GET' && action === 'settings') {
-    const { data, error } = await client.from('site_settings').select('value').eq('key', 'announcement').maybeSingle()
-    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true, announcement: (data as { value: string } | null)?.value ?? '' })
+    const { data, error } = await client.from('site_settings').select('key, value')
+    if (error) return json(503, { ok: false, error: 'unavailable' })
+    const settings = Object.fromEntries(((data ?? []) as { key: string; value: string }[]).map((row) => [row.key, row.value]))
+    return json(200, { ok: true, settings })
   }
 
   if (method === 'POST' && action === 'settings') {
-    const value = body.announcement
-    if (typeof value !== 'string' || value.length > 200) return json(400, { ok: false, error: 'invalid_request' })
-    const { error } = await client.from('site_settings').upsert({ key: 'announcement', value: value.trim(), updated_at: new Date().toISOString() })
+    const { key, value } = body
+    if (typeof key !== 'string' || !SETTING_KEYS.includes(key) || typeof value !== 'string' || value.length > (key === 'announcement' ? 200 : 30000)) {
+      return json(400, { ok: false, error: 'invalid_request' })
+    }
+    const { error } = await client.from('site_settings').upsert({ key, value: value.trim(), updated_at: new Date().toISOString() })
     return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true })
   }
 
@@ -178,7 +189,7 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
 
   if (method === 'POST' && action === 'handled') {
     if (typeof body.id !== 'string' || !isUuid(body.id)) return json(400, { ok: false, error: 'invalid_request' })
-    const { error } = await client.from('withdrawal_requests').update({ handled_at: new Date().toISOString() }).eq('id', body.id)
+    const { error } = await client.from('withdrawal_requests').update({ handled_at: body.handled === false ? null : new Date().toISOString() }).eq('id', body.id)
     return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true })
   }
 
@@ -195,6 +206,11 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
     } catch {
       return json(502, { ok: false, error: 'address_unavailable' })
     }
+  }
+
+  if (method === 'POST' && action === 'unship') {
+    const { error } = await client.from('order_shipments').delete().eq('order_id', orderId)
+    return error ? json(503, { ok: false, error: 'unavailable' }) : json(200, { ok: true })
   }
 
   if (method === 'POST' && action === 'ship') {
