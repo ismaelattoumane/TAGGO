@@ -20,6 +20,8 @@ export function CartView({ showCheckoutCta = true, heading = 'Panier' }: CartVie
 
   if (lines.length === 0) {
     return (
+      <>
+      <h1 className="visually-hidden">{heading}</h1>
       <EmptyState
         title="Votre panier est vide"
         description="Parcourez la boutique pour ajouter votre premier TAGGO."
@@ -29,6 +31,7 @@ export function CartView({ showCheckoutCta = true, heading = 'Panier' }: CartVie
           </Link>
         }
       />
+      </>
     )
   }
 

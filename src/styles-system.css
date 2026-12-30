@@ -1,0 +1,54 @@
+/*
+ * Règles communes à tout le site : une seule forme pour les cartes, boutons,
+ * champs et titres, qu'on soit sur la boutique, le compte ou l'administration.
+ * Priorités suivies : contraste, zones tactiles de 44 px, lisibilité mobile.
+ */
+:root { --ui-radius: 12px; --ui-radius-card: 16px; --ui-card-shadow: 0 8px 24px rgb(11 19 32 / 8%); }
+
+/* Cartes (la classe n'était stylée que dans le tableau de bord). */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-card);
+  box-shadow: var(--ui-card-shadow);
+  padding: 1.25rem;
+}
+.panel > :first-child { margin-top: 0; }
+.panel > :last-child { margin-bottom: 0; }
+
+/* Boutons : mêmes dimensions pour les deux familles de classes. */
+.primary-button, .ghost-button, .taggo-button {
+  min-height: 44px;
+  border-radius: var(--ui-radius);
+  padding: 0.65rem 1.15rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Champs : libellé au-dessus, pleine largeur. */
+.taggo-contact__field, .admin-field { display: grid; gap: 0.4rem; }
+.taggo-contact__field label { font-weight: 600; color: var(--muted); }
+:where(.taggo-contact__field, .admin) :where(input:not([type='checkbox']), select, textarea) {
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgb(43 45 66 / 45%);
+  border-radius: var(--ui-radius);
+  background: #fff;
+  color: var(--ink);
+}
+.taggo-contact__form { display: grid; gap: 1rem; }
+
+/* Pages de contenu : centrées comme la boutique. */
+.taggo-content__header { text-align: center; justify-items: center; }
+.taggo-content__title { font-size: var(--text-h1); }
+
+/* Formulaires publics (contact, rétractation) : présentés en carte, comme le reste. */
+.taggo-contact__form {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-card);
+  box-shadow: var(--ui-card-shadow);
+  padding: 1.25rem;
+}
+.taggo-contact__form > p { margin: 0; }
+.taggo-content__section > h2 { text-align: center; }

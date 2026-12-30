@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { formatPriceCents } from '../shop/price'
 import { adminFetch } from './adminApi'
 
 type Shipment = { status: 'shipped' | 'delivered'; carrier_name: string | null; tracking_number: string | null }
@@ -6,7 +7,7 @@ type Order = {
   id: string
   paid_at: string
   subtotal_cents: number
-  order_items: { quantity: number; product: { name: string } | null; variant: { size: string | null; color: string | null } | null }[]
+  order_items: { quantity: number; product_type?: string; product: { name: string } | null; variant: { size: string | null; color: string | null } | null }[]
   shipment: Shipment | Shipment[] | null
 }
 
@@ -47,7 +48,7 @@ function OrderCard({ order, onChange }: { order: Order; onChange: () => void }) 
   return (
     <article className="panel">
       <h3>
-        {new Date(order.paid_at).toLocaleDateString('fr-FR')} · {(order.subtotal_cents / 100).toFixed(2)} €
+        {new Date(order.paid_at).toLocaleDateString('fr-FR')} · {formatPriceCents(order.subtotal_cents)}
       </h3>
       <p className="step-count">
         Commande {order.id.slice(0, 8)} ·{' '}
@@ -56,7 +57,9 @@ function OrderCard({ order, onChange }: { order: Order; onChange: () => void }) 
       <ul>
         {order.order_items.map((item, index) => (
           <li key={index}>
-            {item.quantity} × {[item.product?.name, item.variant?.size, item.variant?.color].filter(Boolean).join(' · ')}
+            {item.quantity} × {item.product
+              ? [item.product.name, item.variant?.size, item.variant?.color].filter(Boolean).join(' · ')
+              : 'Première année de service (incluse)'}
           </li>
         ))}
       </ul>

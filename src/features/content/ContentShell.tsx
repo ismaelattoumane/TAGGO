@@ -1,25 +1,16 @@
 import { LandingFooter } from '../landing/LandingFooter'
 import { LandingHeader } from '../landing/LandingHeader'
+import { SITE_LINKS } from '../landing/siteLinks'
 
-const CONTENT_LINKS = [
-  { label: 'Accueil', href: '/' },
-  { label: 'Boutique', href: '/shop' },
-  { label: 'FAQ', href: '/faq' },
-  { label: 'À propos', href: '/about' },
-]
-
+// Depuis une page de contenu, l'action principale mène à la boutique.
 const CONTENT_CTA = { label: 'Commander mon TAGGO', href: '/shop' }
 
-/**
- * ÉTAPE 10 — En-tête des pages de contenu public.
- * Réutilise exactement le header du landing et de la boutique : une seule
- * identité visuelle sur tout le site.
- */
+/** En-tête des pages de contenu : mêmes liens que la boutique. */
 export function ContentHeader() {
-  return <LandingHeader links={CONTENT_LINKS} cta={CONTENT_CTA} />
+  return <LandingHeader links={SITE_LINKS} cta={CONTENT_CTA} />
 }
 
 /** Footer commun : liens de contenu, mentions légales et gestion des cookies. */
 export function ContentFooter() {
-  return <LandingFooter navigation={CONTENT_LINKS} />
+  return <LandingFooter navigation={SITE_LINKS} />
 }
