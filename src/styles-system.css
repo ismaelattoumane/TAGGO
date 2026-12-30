@@ -52,3 +52,8 @@
 }
 .taggo-contact__form > p { margin: 0; }
 .taggo-content__section > h2 { text-align: center; }
+
+/* Page publique d’un TAGGO : le lien de signalement reste sous la carte. */
+.public-page { flex-direction: column; gap: 1rem; }
+
+.shop-cart__remove.taggo-button { background: transparent; border: 1px solid rgb(155 28 28 / 45%); color: #9b1c1c; }
