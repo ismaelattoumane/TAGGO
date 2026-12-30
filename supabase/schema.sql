@@ -1506,6 +1506,7 @@ CREATE TABLE public.withdrawal_requests (
     details text DEFAULT ''::text NOT NULL,
     origin_hash text NOT NULL,
     ack_sent_at timestamp with time zone,
+    handled_at timestamp with time zone,
     CONSTRAINT withdrawal_requests_details_check CHECK ((char_length(details) <= 500)),
     CONSTRAINT withdrawal_requests_email_check CHECK (((char_length(email) >= 3) AND (char_length(email) <= 160))),
     CONSTRAINT withdrawal_requests_full_name_check CHECK (((char_length(full_name) >= 1) AND (char_length(full_name) <= 120))),
