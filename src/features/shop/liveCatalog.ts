@@ -1,3 +1,4 @@
+import { BUSINESS, PLACEHOLDER_LABELS } from '../../config/business'
 import { listShopProducts } from './catalog'
 import type { ProductStatus } from './productTypes'
 
@@ -10,13 +11,40 @@ import type { ProductStatus } from './productTypes'
 export type CatalogPayload = {
   products: { slug: string; name: string; short_description: string | null; description: string | null; status: string }[]
   variants: { id: string; price_cents: number | null; available: boolean }[]
-  announcement: string
+  settings: Record<string, string>
 }
 
 const KEY = 'taggo:catalog:v1'
-let announcement = ''
+let settings: Record<string, string> = {}
 
-export const getAnnouncement = () => announcement
+export const getAnnouncement = () => settings.announcement ?? ''
+/** Texte légal saisi dans l'administration, ou vide pour garder celui d'origine. */
+export const getLegalText = (path: string) =>
+  settings[path === '/shipping' ? 'legal_shipping' : path.replace('/legal/', 'legal_')] ?? ''
+
+function parse(value: string | undefined): unknown {
+  try {
+    return value ? JSON.parse(value) : null
+  } catch {
+    return null
+  }
+}
+
+export function getExtraFaq(): { question: string; answer: string }[] {
+  const items = parse(settings.faq)
+  return Array.isArray(items) ? items.filter((item) => typeof item?.question === 'string' && typeof item?.answer === 'string') : []
+}
+
+/** À appliquer avant le chargement des textes : ils lisent `BUSINESS` à l'import. */
+function applyBusiness(value: string | undefined) {
+  const values = parse(value)
+  if (!values || typeof values !== 'object') return
+  const target = BUSINESS as unknown as Record<string, unknown>
+  for (const key of Object.keys(PLACEHOLDER_LABELS)) {
+    const next = (values as Record<string, unknown>)[key]
+    if (typeof next === 'string' && next.trim()) target[key] = next.trim()
+  }
+}
 
 export function applyCatalog(payload: CatalogPayload): void {
   for (const product of listShopProducts()) {
@@ -36,7 +64,8 @@ export function applyCatalog(payload: CatalogPayload): void {
       }
     }
   }
-  announcement = payload.announcement
+  settings = payload.settings ?? {}
+  applyBusiness(settings.business)
 }
 
 type Cached = { etag: string; payload: CatalogPayload }

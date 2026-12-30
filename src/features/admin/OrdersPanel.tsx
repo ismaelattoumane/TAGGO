@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
+import { taggoUrl } from '../../lib/publicUrl'
 import { formatPriceCents } from '../shop/price'
-import { adminFetch } from './adminApi'
+import { useAdminAction } from './actions'
+import { Drawer } from './Drawer'
+import { QrDownload } from './TaggoDrawer'
+import { date, useAdminData } from './useAdminData'
 
 type Shipment = { status: 'shipped' | 'delivered'; carrier_name: string | null; tracking_number: string | null }
 type Order = {
@@ -11,96 +15,97 @@ type Order = {
   shipment: Shipment | Shipment[] | null
 }
 
-const FIELDS = [
-  ['carrierName', 'Transporteur'],
-  ['trackingNumber', 'Numéro de suivi'],
-  ['trackingUrl', 'Lien de suivi (https://)'],
-] as const
+const FIELDS = [['carrierName', 'Transporteur'], ['trackingNumber', 'Numéro de suivi'], ['trackingUrl', 'Lien de suivi (https://)']] as const
+const one = (order: Order) => (Array.isArray(order.shipment) ? order.shipment[0] : order.shipment)
+const status = (order: Order) => (one(order) ? (one(order)!.status === 'delivered' ? 'Livrée' : 'Expédiée') : 'À expédier')
+const lines = (order: Order) =>
+  order.order_items
+    .filter((item) => item.product)
+    .map((item) => `${item.quantity} × ${[item.product!.name, item.variant?.size && `taille ${item.variant.size}`, item.variant?.color && `couleur ${item.variant.color}`].filter(Boolean).join(', ')}`)
 
-function OrderCard({ order, onChange }: { order: Order; onChange: () => void }) {
-  const shipment = Array.isArray(order.shipment) ? order.shipment[0] : order.shipment
-  const [address, setAddress] = useState<string | null>(null)
+function OrderDrawer({ order, onClose, onChange }: { order: Order; onClose: () => void; onChange: () => void }) {
+  const detail = useAdminData<{ email: string | null; paymentReference: string | null; codes: string[] }>('order', `&order_id=${order.id}`)
+  const delivery = useAdminData<{ address: string | null }>('address', `&order_id=${order.id}`)
+  const run = useAdminAction()
   const [values, setValues] = useState({ carrierName: '', trackingNumber: '', trackingUrl: '' })
   const [message, setMessage] = useState('')
+  const address = delivery.data?.address ?? (delivery.data || delivery.error ? 'Adresse indisponible (commande ancienne ?)' : 'Chargement…')
+  const codes = detail.data?.codes ?? []
+  const shipment = one(order)
 
-  async function showAddress() {
+  const supplierText = () =>
+    [`Commande ${order.id} du ${date(order.paid_at)}`, '', 'Articles :', ...lines(order), '', 'QR à imprimer (logo au centre) :',
+      ...codes.map((code) => `${code} : ${taggoUrl(code)}`), '', 'Livraison :', address].join('\n')
+
+  async function copy() {
     try {
-      const data = await adminFetch<{ address: string | null }>('address', undefined, `&order_id=${order.id}`)
-      setAddress(data.address ?? 'Aucune adresse : commande antérieure à la collecte d’adresse.')
+      await navigator.clipboard.writeText(supplierText())
+      setMessage('Fiche copiée.')
     } catch {
-      setAddress('Adresse indisponible.')
+      setMessage('Copie impossible : sélectionnez le texte à la main.')
     }
   }
 
-  async function send(event: 'shipped' | 'delivered') {
-    if (values.trackingUrl && !values.trackingUrl.startsWith('https://')) {
-      return setMessage('Le lien de suivi doit commencer par « https:// ».')
-    }
-    try {
-      const data = await adminFetch<{ email: string }>('ship', { orderId: order.id, event, ...values })
-      setMessage(data.email === 'sent' || data.email === 'duplicate' ? 'Enregistré, client prévenu.' : 'Enregistré, mais l’email n’est pas parti.')
-      onChange()
-    } catch {
-      setMessage('Enregistrement impossible. Réessayez.')
-    }
+  function ship(event: 'shipped' | 'delivered') {
+    if (values.trackingUrl && !values.trackingUrl.startsWith('https://')) return setMessage('Le lien de suivi doit commencer par « https:// ».')
+    onClose()
+    run({
+      question: `Marquer la commande comme ${event === 'shipped' ? 'expédiée' : 'livrée'} ? Un email sera envoyé au client et ne pourra pas être rappelé.`,
+      action: 'ship', body: { orderId: order.id, event, ...values },
+      undo: event === 'shipped' ? { action: 'unship', body: { orderId: order.id } } : undefined,
+      done: 'Commande mise à jour.', after: onChange,
+    })
   }
 
   return (
-    <article className="panel">
-      <h3>
-        {new Date(order.paid_at).toLocaleDateString('fr-FR')} · {formatPriceCents(order.subtotal_cents)}
-      </h3>
-      <p className="step-count">
-        Commande {order.id.slice(0, 8)} ·{' '}
-        {shipment ? (shipment.status === 'delivered' ? 'Livrée' : 'Expédiée') : 'À expédier'}
-      </p>
-      <ul>
-        {order.order_items.map((item, index) => (
-          <li key={index}>
-            {item.quantity} × {item.product
-              ? [item.product.name, item.variant?.size, item.variant?.color].filter(Boolean).join(' · ')
-              : 'Première année de service (incluse)'}
-          </li>
-        ))}
-      </ul>
-      {address ? <p style={{ whiteSpace: 'pre-line' }}>{address}</p> : (
-        <button type="button" className="ghost-button" onClick={showAddress}>Voir l’adresse</button>
-      )}
-      {!shipment ? (
-        <details>
-          <summary>Expédier</summary>
-          <form className="auth-form" onSubmit={(event: FormEvent) => { event.preventDefault(); void send('shipped') }} noValidate>
-            {FIELDS.map(([field, label]) => (
-              <label key={field} htmlFor={`${field}-${order.id}`}>
-                {label}
-                <input id={`${field}-${order.id}`} value={values[field]}
-                  onChange={(event) => setValues({ ...values, [field]: event.target.value })} />
-              </label>
-            ))}
-            <button type="submit" className="primary-button">Marquer comme expédiée</button>
-          </form>
-        </details>
-      ) : shipment.status === 'shipped' ? (
-        <button type="button" className="primary-button" onClick={() => send('delivered')}>Marquer comme livrée</button>
-      ) : null}
+    <Drawer title={`Commande ${order.id.slice(0, 8)}`} onClose={onClose}>
+      <dl className="admin-dl">
+        <dt>Payée le</dt><dd>{date(order.paid_at)} · {formatPriceCents(order.subtotal_cents)}</dd>
+        <dt>Client</dt><dd>{detail.data?.email ?? '—'}</dd>
+        <dt>Paiement Stripe</dt><dd>{detail.data?.paymentReference ?? '—'}</dd>
+        <dt>Articles</dt><dd>{lines(order).join(' ; ')}</dd>
+        <dt>Livraison</dt><dd style={{ whiteSpace: 'pre-line' }}>{address}</dd>
+        <dt>Suivi</dt><dd>{status(order)} {shipment?.carrier_name} {shipment?.tracking_number}</dd>
+      </dl>
+      <button type="button" className="primary-button" disabled={!detail.data} onClick={copy}>Copier la fiche fournisseur</button>
       <p aria-live="polite">{message}</p>
-    </article>
+      {codes.map((code) => <QrDownload key={code} code={code} />)}
+      {!shipment ? (
+        <form className="auth-form" onSubmit={(event: FormEvent) => { event.preventDefault(); ship('shipped') }} noValidate>
+          <h3>Expédier</h3>
+          {FIELDS.map(([field, label]) => (
+            <label key={field} htmlFor={field}>
+              {label}
+              <input id={field} value={values[field]} onChange={(event) => setValues({ ...values, [field]: event.target.value })} />
+            </label>
+          ))}
+          <button type="submit" className="primary-button">Marquer comme expédiée</button>
+        </form>
+      ) : shipment.status === 'shipped' ? (
+        <button type="button" className="ghost-button" onClick={() => ship('delivered')}>Marquer comme livrée</button>
+      ) : null}
+    </Drawer>
   )
 }
 
 export function OrdersPanel() {
-  const [orders, setOrders] = useState<Order[] | null>(null)
-  const [error, setError] = useState('')
-
-  const load = useCallback(() => {
-    adminFetch<{ orders: Order[] }>('orders')
-      .then((data) => setOrders(data.orders))
-      .catch(() => setError('Commandes indisponibles.'))
-  }, [])
-  useEffect(load, [load])
-
-  if (error) return <p role="alert">{error}</p>
-  if (!orders) return <p role="status">Chargement…</p>
-  if (orders.length === 0) return <p>Aucune commande payée.</p>
-  return <div className="admin-grid">{orders.map((order) => <OrderCard key={order.id} order={order} onChange={load} />)}</div>
+  const { data, error, load } = useAdminData<{ orders: Order[] }>('orders')
+  const [open, setOpen] = useState<Order | null>(null)
+  if (error) return <p role="alert">Commandes indisponibles.</p>
+  if (!data) return <p role="status">Chargement…</p>
+  if (data.orders.length === 0) return <p>Aucune commande payée.</p>
+  return (
+    <>
+      <div className="admin-grid">
+        {data.orders.map((order) => (
+          <button type="button" className="panel admin-card" key={order.id} onClick={() => setOpen(order)}>
+            <strong>{date(order.paid_at)} · {formatPriceCents(order.subtotal_cents)}</strong>
+            <span>Commande {order.id.slice(0, 8)} · {status(order)}</span>
+            <span>{lines(order).join(' ; ')}</span>
+          </button>
+        ))}
+      </div>
+      {open ? <OrderDrawer order={open} onClose={() => setOpen(null)} onChange={load} /> : null}
+    </>
+  )
 }

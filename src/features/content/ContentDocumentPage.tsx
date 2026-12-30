@@ -1,3 +1,4 @@
+import { getLegalText } from '../shop/liveCatalog'
 import { ContentBlocks } from './ContentBlocks'
 import { ContentFooter, ContentHeader } from './ContentShell'
 import { usePageSeo } from '../../lib/usePageSeo'
@@ -14,6 +15,11 @@ import './content.css'
  * - `main` unique, lien d'évitement vers le contenu.
  */
 export function ContentDocumentPage({ document }: { document: ContentDocument }) {
+  const custom = getLegalText(document.path).trim()
+  const sections = custom
+    ? [{ id: 'texte', title: document.title, blocks: custom.split(/\n\s*\n/).map((text) => ({ kind: 'paragraph' as const, text })) }]
+    : document.sections
+
   // Les titres qui mentionnent déjà la marque ne sont pas suffixes deux fois.
   const pageTitle = document.title.includes('TAGGO')
     ? document.title
@@ -42,11 +48,11 @@ export function ContentDocumentPage({ document }: { document: ContentDocument })
           {document.blocks ? <ContentBlocks blocks={document.blocks} /> : null}
         </header>
 
-        {document.sections.length > 1 ? (
+        {sections.length > 1 ? (
           <nav className="taggo-content__toc" aria-label="Sommaire du document">
             <p className="taggo-content__toc-title">Sommaire</p>
             <ol className="taggo-content__toc-list">
-              {document.sections.map((section) => (
+              {sections.map((section) => (
                 <li key={section.id}>
                   <a href={`#${section.id}`}>{section.title}</a>
                 </li>
@@ -55,7 +61,7 @@ export function ContentDocumentPage({ document }: { document: ContentDocument })
           </nav>
         ) : null}
 
-        {document.sections.map((section) => (
+        {sections.map((section) => (
           <section className="taggo-content__section" key={section.id} id={section.id}>
             <h2 className="taggo-content__section-title">{section.title}</h2>
             <ContentBlocks blocks={section.blocks} />

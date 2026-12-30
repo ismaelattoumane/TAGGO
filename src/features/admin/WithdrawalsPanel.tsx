@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useAdminAction } from './actions'
 import { adminFetch } from './adminApi'
+import { Drawer } from './Drawer'
+import { date } from './useAdminData'
 
 type Withdrawal = {
   id: string
@@ -22,13 +25,17 @@ export function WithdrawalsPanel() {
   }, [])
   useEffect(load, [load])
 
-  async function handle(id: string) {
-    try {
-      await adminFetch('handled', { id })
-      load()
-    } catch {
-      setMessage('Enregistrement impossible. Réessayez.')
-    }
+  const run = useAdminAction()
+  const [open, setOpen] = useState<Withdrawal | null>(null)
+
+  function handle(id: string) {
+    setOpen(null)
+    run({
+      question: 'Marquer cette rétractation comme traitée ?',
+      action: 'handled', body: { id },
+      undo: { action: 'handled', body: { id, handled: false } },
+      done: 'Rétractation marquée traitée.', after: load,
+    })
   }
 
   if (!rows) return <p role="status">{message || 'Chargement…'}</p>
@@ -39,19 +46,24 @@ export function WithdrawalsPanel() {
       {rows.length === 0 ? <p>Aucune déclaration.</p> : null}
       <div className="admin-grid">
         {rows.map((row) => (
-          <article className="panel" key={row.id}>
-            <h3>{new Date(row.created_at).toLocaleDateString('fr-FR')} · {row.full_name}</h3>
-            <p>{row.email}</p>
-            <p>Commande : {row.order_reference}</p>
-            {row.details ? <p>{row.details}</p> : null}
-            {row.handled_at ? (
-              <p className="step-count">Traitée le {new Date(row.handled_at).toLocaleDateString('fr-FR')}</p>
-            ) : (
-              <button type="button" className="primary-button" onClick={() => void handle(row.id)}>Marquer traitée</button>
-            )}
-          </article>
+          <button type="button" className="panel admin-card" key={row.id} onClick={() => setOpen(row)}>
+            <strong>{date(row.created_at)} · {row.full_name}</strong>
+            <span>Commande : {row.order_reference}</span>
+            <span>{row.handled_at ? `Traitée le ${date(row.handled_at)}` : 'À traiter'}</span>
+          </button>
         ))}
       </div>
+      {open ? (
+        <Drawer title={open.full_name} onClose={() => setOpen(null)}>
+          <dl className="admin-dl">
+            <dt>Reçue le</dt><dd>{new Date(open.created_at).toLocaleString('fr-FR')}</dd>
+            <dt>Email</dt><dd><a href={`mailto:${open.email}`}>{open.email}</a></dd>
+            <dt>Commande</dt><dd>{open.order_reference}</dd>
+            <dt>Précisions</dt><dd>{open.details || '—'}</dd>
+          </dl>
+          {open.handled_at ? null : <button type="button" className="primary-button" onClick={() => handle(open.id)}>Marquer traitée</button>}
+        </Drawer>
+      ) : null}
     </>
   )
 }

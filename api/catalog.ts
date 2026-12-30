@@ -22,7 +22,7 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
   const [products, variants, settings] = await Promise.all([
     client.from('products').select('slug, name, short_description, description, status').order('slug'),
     client.from('product_variants').select('id, price_cents, available').order('id'),
-    client.from('site_settings').select('value').eq('key', 'announcement').maybeSingle(),
+    client.from('site_settings').select('key, value'),
   ])
   if (products.error || variants.error) return json(503, { ok: false })
 
@@ -30,7 +30,8 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
     ok: true,
     products: products.data,
     variants: variants.data,
-    announcement: (settings.data as { value: string } | null)?.value ?? '',
+    // Réglages publiés par l'administration : tous destinés à être affichés.
+    settings: Object.fromEntries(((settings.data ?? []) as { key: string; value: string }[]).map((row) => [row.key, row.value])),
   }
   const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22)}"`
   const headers = { 'cache-control': CACHE, etag }

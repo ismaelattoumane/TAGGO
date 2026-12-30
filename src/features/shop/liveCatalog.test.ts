@@ -14,7 +14,7 @@ describe('catalogue modifié dans l’administration', () => {
     const payload = {
       products: [{ slug: 'tshirt-taggo', name: 'Nouveau nom', short_description: null, description: null, status: 'active' }],
       variants: [],
-      announcement: 'Livraison offerte',
+      settings: { announcement: 'Livraison offerte' },
     }
     const send = vi.fn().mockImplementation(async () => new Response(JSON.stringify(payload), { headers: { etag: '"v1"' } }))
     vi.stubGlobal('fetch', send)

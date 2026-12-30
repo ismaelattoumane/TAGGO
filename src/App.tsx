@@ -4,6 +4,7 @@ import { Analytics } from '@vercel/analytics/react'
 import { AuthProvider } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
 import { filterVercelEvent } from './features/cookies/vercelAnalytics'
+import { AnnouncementBar } from './components/AnnouncementBar'
 import { getAnnouncement, refreshCatalog } from './features/shop/liveCatalog'
 import { recordCurrentAppPath } from './lib/navigation'
 import './styles/tokens.css'
@@ -34,7 +35,7 @@ function App() {
   return (
     <AuthProvider>
       <CartProvider key={catalogVersion}>
-        {getAnnouncement() ? <p className="announcement" role="status">{getAnnouncement()}</p> : null}
+        {getAnnouncement() ? <AnnouncementBar text={getAnnouncement()} /> : null}
         <Outlet />
         <Analytics beforeSend={filterVercelEvent} />
       </CartProvider>
