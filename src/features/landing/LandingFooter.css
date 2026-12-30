@@ -117,3 +117,11 @@
   color: var(--taggo-rose);
   margin: 0;
 }
+
+/* Quatre colonnes sur une ligne : « Légal » ne passe plus sous les autres. */
+@media (min-width: 900px) {
+  .taggo-landing-footer__columns { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Lisible sur le fond marine du pied de page. */
+footer .taggo-cookie__link-button { color: var(--taggo-rose); }

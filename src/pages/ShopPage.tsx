@@ -32,8 +32,7 @@ export function ShopPage() {
               personnalisable : un vêtement, un profil.
             </p>
             <p className="shop-intro__note">
-              Tailles, couleurs et visuels de production seront précisés à l’ouverture des
-              commandes.
+              Visuels présentés à titre d’illustration : les photos arrivent.
             </p>
           </Section>
 
