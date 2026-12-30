@@ -2240,6 +2240,19 @@ ALTER TABLE public.rate_limit_hits ALTER COLUMN id ADD GENERATED ALWAYS AS IDENT
 
 
 --
+-- Name: site_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.site_settings (
+    key text NOT NULL,
+    value text DEFAULT ''::text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT site_settings_key_check CHECK ((key = 'announcement'::text)),
+    CONSTRAINT site_settings_value_check CHECK ((char_length(value) <= 200))
+);
+
+
+--
 -- Name: stripe_webhook_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2509,6 +2522,14 @@ ALTER TABLE ONLY public.qr_codes
 
 ALTER TABLE ONLY public.rate_limit_hits
     ADD CONSTRAINT rate_limit_hits_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: site_settings site_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings
+    ADD CONSTRAINT site_settings_pkey PRIMARY KEY (key);
 
 
 --
@@ -3191,6 +3212,12 @@ ALTER TABLE public.qr_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_limit_hits ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: site_settings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: stripe_webhook_events; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3761,6 +3788,13 @@ GRANT ALL ON TABLE public.rate_limit_hits TO service_role;
 GRANT ALL ON SEQUENCE public.rate_limit_hits_id_seq TO anon;
 GRANT ALL ON SEQUENCE public.rate_limit_hits_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.rate_limit_hits_id_seq TO service_role;
+
+
+--
+-- Name: TABLE site_settings; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.site_settings TO service_role;
 
 
 --
