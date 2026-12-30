@@ -575,3 +575,22 @@
     transform: none;
   }
 }
+/* ---------- Boutique : cartes centrées et illustrations ---------- */
+.shop-intro { text-align: center; justify-items: center; padding-block: var(--space-6) 0; }
+
+@media (min-width: 640px) {
+  .shop-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 23rem));
+    justify-content: center;
+  }
+}
+
+.shop-media--placeholder { position: relative; }
+.shop-media__drawing { width: 74%; max-height: 100%; }
+.shop-media__caption {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.5rem;
+  font-size: 0.75rem;
+  color: #4a3d57;
+}
