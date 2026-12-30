@@ -1,3 +1,4 @@
+import { getExtraFaq } from '../features/shop/liveCatalog'
 import { Eyebrow } from '../components/ui/Typography/Typography'
 import { FAQ_CATEGORIES } from '../content/faq/faqContent'
 import { ContentBlocks } from '../features/content/ContentBlocks'
@@ -72,6 +73,18 @@ export function FaqPage() {
             />
           </section>
         ))}
+
+        {getExtraFaq().length > 0 ? (
+          <section className="taggo-faq-page__category" aria-labelledby="faq-extra-title">
+            <h2 className="taggo-faq-page__category-title" id="faq-extra-title">Autres questions</h2>
+            {getExtraFaq().map((item) => (
+              <details className="panel" key={item.question}>
+                <summary>{item.question}</summary>
+                <p>{item.answer}</p>
+              </details>
+            ))}
+          </section>
+        ) : null}
 
         <section className="taggo-faq-page__category" aria-labelledby="faq-contact-title">
           <h2 className="taggo-faq-page__category-title" id="faq-contact-title">

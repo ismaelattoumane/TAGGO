@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { ActionProvider } from '../features/admin/actions'
+import { StatsPanel } from '../features/admin/StatsPanel'
+import { UsersPanel } from '../features/admin/UsersPanel'
 import { MfaGate } from '../features/admin/MfaGate'
 import { OrdersPanel } from '../features/admin/OrdersPanel'
 import { OverviewPanel } from '../features/admin/OverviewPanel'
@@ -19,6 +22,8 @@ const TABS = [
   ['orders', 'Commandes', OrdersPanel],
   ['products', 'Produits et prix', ProductsPanel],
   ['taggos', 'TAGGO', TaggosPanel],
+  ['users', 'Clients', UsersPanel],
+  ['stats', 'Statistiques', StatsPanel],
   ['withdrawals', 'Rétractations', WithdrawalsPanel],
   ['site', 'Site', SitePanel],
 ] as const
@@ -94,7 +99,9 @@ export function AdminPage() {
           <h1>{title}</h1>
         </header>
         <MfaGate key={user.id}>
-          {TABS.map(([id, , Panel]) => (tab === id ? <Panel key={id} /> : null))}
+          <ActionProvider>
+            {TABS.map(([id, , Panel]) => (tab === id ? <Panel key={id} /> : null))}
+          </ActionProvider>
         </MfaGate>
       </section>
     </main>

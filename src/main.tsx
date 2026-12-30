@@ -4,7 +4,6 @@ import './index.css'
 import './styles-polish.css'
 import './styles-system.css'
 import { applyCachedCatalog } from './features/shop/liveCatalog'
-import { AppRouter } from './app/router'
 import { AnimatedFavicon } from './components/AnimatedFavicon'
 import { readCookieConsent } from './features/cookies/cookieConsentState'
 import { isAdminHost, shouldBlockIndexing } from './lib/productionHost'
@@ -36,10 +35,13 @@ try {
 // Dernière version connue du catalogue : affichée sans attendre le réseau.
 applyCachedCatalog()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BootScreen />
-    <AnimatedFavicon />
-    <AppRouter />
-  </StrictMode>,
-)
+// Chargé après : les textes légaux lisent les informations publiées à leur import.
+void import('./app/router').then(({ AppRouter }) => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <BootScreen />
+      <AnimatedFavicon />
+      <AppRouter />
+    </StrictMode>,
+  )
+})

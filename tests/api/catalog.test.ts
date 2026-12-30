@@ -6,7 +6,7 @@ vi.mock('../../api/_lib/supabaseAdmin', () => ({
     from: () => ({
       select: () => ({
         order: async () => ({ data: [], error: null }),
-        eq: () => ({ maybeSingle: async () => ({ data: { value: 'Bonjour' }, error: null }) }),
+        then: (resolve: (value: unknown) => void) => resolve({ data: [{ key: 'announcement', value: 'Bonjour' }], error: null }),
       }),
     }),
   }),
@@ -19,7 +19,7 @@ describe('GET /api/catalog', () => {
     vi.stubEnv('SUPABASE_URL', 'https://example.supabase.co')
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service-key')
     const first = await handler({ method: 'GET', headers: {} })
-    expect(first.body).toMatchObject({ announcement: 'Bonjour' })
+    expect(first.body).toMatchObject({ settings: { announcement: 'Bonjour' } })
     const etag = first.headers!.etag!
     expect(first.headers!['cache-control']).toContain('s-maxage=30')
     expect((await handler({ method: 'GET', headers: { 'if-none-match': etag } })).status).toBe(304)

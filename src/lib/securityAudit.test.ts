@@ -120,7 +120,8 @@ describe('audit de sécurité — secrets', () => {
   })
 
   it('n’expose que des variables VITE_ publiques dans le frontend', () => {
-    const allowed = new Set(['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'])
+    // VITE_QR_BASE_URL : adresse publique imprimée dans les QR codes, pas un secret.
+    const allowed = new Set(['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'VITE_QR_BASE_URL'])
     const referenced = new Set<string>()
 
     for (const file of productionSrcFiles) {
@@ -351,7 +352,8 @@ describe('audit de sécurité — emails Supabase Auth', () => {
   })
 
   it('n’expose aucune clé Supabase hors des deux variables VITE publiques', () => {
-    const allowed = new Set(['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'])
+    // VITE_QR_BASE_URL : adresse publique imprimée dans les QR codes, pas un secret.
+    const allowed = new Set(['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'VITE_QR_BASE_URL'])
 
     for (const file of productionSrcFiles) {
       for (const match of read(file).matchAll(/(?:VITE_|SUPABASE_)[A-Z0-9_]+/g)) {

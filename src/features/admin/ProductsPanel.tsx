@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useAdminAction } from './actions'
 import { adminFetch } from './adminApi'
 import { ProductForm, type AdminProduct } from './ProductForm'
 
@@ -15,21 +16,23 @@ function VariantForm({ variant }: { variant: Variant }) {
   const [price, setPrice] = useState(variant.price_cents === null ? '' : (variant.price_cents / 100).toFixed(2))
   const [available, setAvailable] = useState(variant.available)
   const [message, setMessage] = useState('')
+  const run = useAdminAction()
   const name = [variant.product?.name, variant.size, variant.color].filter(Boolean).join(' · ')
 
-  async function save(event: FormEvent) {
+  function save(event: FormEvent) {
     event.preventDefault()
     const clean = price.trim().replace(',', '.')
     const cents = clean === '' ? null : Math.round(Number(clean) * 100)
     if (cents !== null && !(/^\d+(\.\d{1,2})?$/.test(clean) && cents >= 100 && cents <= 100000)) {
       return setMessage('Prix : entre 1,00 € et 1 000,00 €, deux décimales au plus. Vide = non vendu.')
     }
-    try {
-      await adminFetch('price', { variantId: variant.id, priceCents: cents, available })
-      setMessage('Enregistré. La boutique et le paiement utilisent ce prix.')
-    } catch {
-      setMessage('Enregistrement impossible. Réessayez.')
-    }
+    setMessage('')
+    run({
+      question: `Appliquer ce prix à « ${name} » ? Il sera débité aux prochains clients.`,
+      action: 'price', body: { variantId: variant.id, priceCents: cents, available },
+      undo: { action: 'price', body: { variantId: variant.id, priceCents: variant.price_cents, available: variant.available } },
+      done: 'Prix publié.',
+    })
   }
 
   return (
