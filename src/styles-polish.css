@@ -55,8 +55,40 @@ p, li { text-wrap: pretty; }
   white-space: nowrap;
 }
 
-.admin { max-width: 70rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; display: grid; gap: 1.25rem; }
-.admin-header, .admin-tabs { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between; }
-.admin-tabs { justify-content: flex-start; margin-bottom: 1rem; }
-.admin-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); align-items: start; }
-.admin > .auth-form { max-width: 24rem; }
+.admin { display: grid; gap: 1.25rem; align-content: start; }
+.admin h1, .admin h3 { margin: 0; }
+.admin-eyebrow { margin: 0 0 0.25rem; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #8d3f52; }
+.admin--gate { max-width: 26rem; margin: 0 auto; padding: 3rem 1rem; text-align: center; }
+.admin--gate .auth-form, .admin > .auth-form { text-align: left; max-width: 26rem; }
+.admin-loading { text-align: center; padding: 3rem; }
+.admin-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); align-items: start; }
+.admin .panel ul { padding-left: 1.1rem; }
+.admin .panel summary { cursor: pointer; padding: 0.75rem 0 0.25rem; font-weight: 600; }
+.admin input[type='checkbox'] { width: 1.25rem; height: 1.25rem; }
+.admin-shell button.nav-item { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.admin-shell .sidebar-sign-out { margin-top: auto; }
+
+/* Deux classes de plus que `dashboard.css`, chargé ensuite, pour primer sur lui. */
+@media (max-width: 900px) {
+  .dashboard-shell.admin-shell { display: block; }
+  .dashboard-shell.admin-shell .sidebar {
+    position: static;
+    inset: auto;
+    width: auto;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    transform: none;
+    visibility: visible;
+  }
+  .dashboard-shell.admin-shell .nav { flex-direction: row; flex-wrap: wrap; }
+  .dashboard-shell.admin-shell button.nav-item { width: auto; }
+}
+
+@media (max-width: 600px) {
+  .dashboard-shell .main-panel .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+}
+
+/* Lisible sur la barre latérale marine (client et administration). */
+.dashboard-shell .sidebar .ghost-button.sidebar-sign-out { color: #fff; }
