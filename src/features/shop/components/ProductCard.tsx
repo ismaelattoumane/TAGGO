@@ -28,11 +28,9 @@ export function ProductCard({ product }: { product: Product }) {
 
         <p className="shop-card__price">{formatPriceRange(product.variants.map((v) => v.priceCents))}</p>
 
-        <p className="shop-card__variants">
-          {variantCount === 1
-            ? '1 variante disponible'
-            : `${variantCount} variantes disponibles`}
-        </p>
+        {purchasable && variantCount > 1 ? (
+          <p className="shop-card__variants">{variantCount} variantes disponibles</p>
+        ) : null}
 
         <Link
           className="taggo-button taggo-button--ghost shop-card__cta"

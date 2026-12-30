@@ -4,7 +4,7 @@
   position: sticky;
   top: 0;
   z-index: var(--z-dropdown);
-  background: rgba(245, 225, 218, 0.82);
+  background: rgba(245, 225, 218, 0.97);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid transparent;
@@ -119,8 +119,12 @@
   display: flex;
   align-items: center;
   text-decoration: none;
-  color: var(--taggo-highlight);
+  color: #0b1320;
   flex-shrink: 0;
+}
+
+.taggo-landing-header--overlay .taggo-landing-header__logo {
+  color: var(--taggo-highlight);
 }
 
 .taggo-landing-header__logo-mark {
