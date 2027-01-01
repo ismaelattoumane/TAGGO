@@ -4,6 +4,7 @@ import { formatPriceCents } from '../shop/price'
 import { useAdminAction } from './actions'
 import { Drawer } from './Drawer'
 import { QrDownload } from './TaggoDrawer'
+import { Badge, DataTable, Loading } from './ui'
 import { date, useAdminData } from './useAdminData'
 
 type Shipment = { status: 'shipped' | 'delivered'; carrier_name: string | null; tracking_number: string | null }
@@ -92,19 +93,18 @@ export function OrdersPanel() {
   const { data, error, load } = useAdminData<{ orders: Order[] }>('orders')
   const [open, setOpen] = useState<Order | null>(null)
   if (error) return <p role="alert">Commandes indisponibles.</p>
-  if (!data) return <p role="status">Chargement…</p>
-  if (data.orders.length === 0) return <p>Aucune commande payée.</p>
+  if (!data) return <Loading />
   return (
     <>
-      <div className="admin-grid">
-        {data.orders.map((order) => (
-          <button type="button" className="panel admin-card" key={order.id} onClick={() => setOpen(order)}>
-            <strong>{date(order.paid_at)} · {formatPriceCents(order.subtotal_cents)}</strong>
-            <span>Commande {order.id.slice(0, 8)} · {status(order)}</span>
-            <span>{lines(order).join(' ; ')}</span>
-          </button>
-        ))}
-      </div>
+      <DataTable name="commandes" rows={data.orders} rowKey={(order) => order.id} onOpen={setOpen} empty="Aucune commande payée."
+        filters={['À expédier', 'Expédiée', 'Livrée'].map((label) => ({ label, match: (order: Order) => status(order) === label }))}
+        columns={[
+          { label: 'Commande', text: (order) => order.id.slice(0, 8) },
+          { label: 'Date', text: (order) => date(order.paid_at) },
+          { label: 'Articles', text: (order) => lines(order).join(' ; ') },
+          { label: 'Montant', text: (order) => formatPriceCents(order.subtotal_cents) },
+          { label: 'État', text: status, render: (order) => <Badge tone={status(order) === 'À expédier' ? 'warn' : 'ok'}>{status(order)}</Badge> },
+        ]} />
       {open ? <OrderDrawer order={open} onClose={() => setOpen(null)} onChange={load} /> : null}
     </>
   )
