@@ -2050,6 +2050,33 @@ $$;
 
 
 --
+-- Name: admin_audit; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.admin_audit (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    admin_id uuid NOT NULL,
+    action text NOT NULL,
+    details text DEFAULT ''::text NOT NULL
+);
+
+
+--
+-- Name: admin_audit_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.admin_audit ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.admin_audit_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: admin_users; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2102,6 +2129,24 @@ CREATE TABLE public.email_events (
     processed_at timestamp with time zone,
     CONSTRAINT email_events_email_type_check CHECK ((email_type = ANY (ARRAY['ORDER_CONFIRMED'::text, 'ORDER_SHIPPED'::text, 'ORDER_DELIVERED'::text, 'REVIEW_REQUEST'::text, 'CART_ABANDONED'::text, 'WELCOME'::text, 'PASSWORD_RESET'::text, 'SUBSCRIPTION_EXPIRING'::text, 'SUBSCRIPTION_EXPIRED'::text, 'SUBSCRIPTION_RENEWED'::text]))),
     CONSTRAINT email_events_status_check CHECK ((status = ANY (ARRAY['processing'::text, 'sent'::text, 'skipped'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: link_reports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.link_reports (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    code text NOT NULL,
+    reason text NOT NULL,
+    message text DEFAULT ''::text NOT NULL,
+    origin_hash text NOT NULL,
+    resolved_at timestamp with time zone,
+    CONSTRAINT link_reports_code_check CHECK (((char_length(code) >= 4) AND (char_length(code) <= 24))),
+    CONSTRAINT link_reports_message_check CHECK ((char_length(message) <= 500)),
+    CONSTRAINT link_reports_reason_check CHECK ((reason = ANY (ARRAY['phishing'::text, 'offensive'::text, 'illegal'::text, 'privacy'::text, 'other'::text])))
 );
 
 
@@ -2406,6 +2451,14 @@ CREATE TABLE public.taggo_scans (
 
 
 --
+-- Name: admin_audit admin_audit_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.admin_audit
+    ADD CONSTRAINT admin_audit_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: admin_users admin_users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2435,6 +2488,14 @@ ALTER TABLE ONLY public.email_events
 
 ALTER TABLE ONLY public.email_events
     ADD CONSTRAINT email_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: link_reports link_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.link_reports
+    ADD CONSTRAINT link_reports_pkey PRIMARY KEY (id);
 
 
 --
@@ -3164,6 +3225,12 @@ CREATE POLICY "Users can view their own subscriptions" ON public.subscriptions F
 
 
 --
+-- Name: admin_audit; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.admin_audit ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: admin_users; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3180,6 +3247,12 @@ ALTER TABLE public.contact_attempts ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.email_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: link_reports; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.link_reports ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: order_items; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3717,6 +3790,22 @@ GRANT ALL ON FUNCTION public.transition_taggo(p_qr_id uuid, p_target_status text
 
 
 --
+-- Name: TABLE admin_audit; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.admin_audit TO service_role;
+
+
+--
+-- Name: SEQUENCE admin_audit_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON SEQUENCE public.admin_audit_id_seq TO anon;
+GRANT ALL ON SEQUENCE public.admin_audit_id_seq TO authenticated;
+GRANT ALL ON SEQUENCE public.admin_audit_id_seq TO service_role;
+
+
+--
 -- Name: TABLE admin_users; Type: ACL; Schema: public; Owner: -
 --
 
@@ -3744,6 +3833,13 @@ GRANT ALL ON SEQUENCE public.contact_attempts_id_seq TO service_role;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.email_events TO service_role;
+
+
+--
+-- Name: TABLE link_reports; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.link_reports TO service_role;
 
 
 --
