@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useAdminAction } from './actions'
 import { adminFetch } from './adminApi'
 import { Drawer } from './Drawer'
+import { Badge, DataTable } from './ui'
 import { date } from './useAdminData'
 
 type Withdrawal = {
@@ -43,16 +44,14 @@ export function WithdrawalsPanel() {
     <>
       <p>Le remboursement se fait dans Stripe ; un remboursement total suspend ensuite les TAGGO de la commande.</p>
       <p aria-live="polite">{message}</p>
-      {rows.length === 0 ? <p>Aucune déclaration.</p> : null}
-      <div className="admin-grid">
-        {rows.map((row) => (
-          <button type="button" className="panel admin-card" key={row.id} onClick={() => setOpen(row)}>
-            <strong>{date(row.created_at)} · {row.full_name}</strong>
-            <span>Commande : {row.order_reference}</span>
-            <span>{row.handled_at ? `Traitée le ${date(row.handled_at)}` : 'À traiter'}</span>
-          </button>
-        ))}
-      </div>
+      <DataTable name="retractations" rows={rows} rowKey={(row) => row.id} onOpen={setOpen} empty="Aucune déclaration."
+        filters={[{ label: 'À traiter', match: (row) => !row.handled_at }, { label: 'Traitées', match: (row) => Boolean(row.handled_at) }]}
+        columns={[
+          { label: 'Client', text: (row) => row.full_name },
+          { label: 'Commande', text: (row) => row.order_reference },
+          { label: 'Reçue le', text: (row) => date(row.created_at) },
+          { label: 'État', text: (row) => (row.handled_at ? 'Traitée' : 'À traiter'), render: (row) => <Badge tone={row.handled_at ? 'ok' : 'warn'}>{row.handled_at ? 'Traitée' : 'À traiter'}</Badge> },
+        ]} />
       {open ? (
         <Drawer title={open.full_name} onClose={() => setOpen(null)}>
           <dl className="admin-dl">
