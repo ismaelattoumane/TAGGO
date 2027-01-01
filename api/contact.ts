@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { BUSINESS } from '../src/config/business.js'
 import { validateContactForm, type ContactFormValues } from '../src/features/contact/contactForm.js'
+import { REPORT_REASONS } from './_lib/moderation.js'
+import { allowRequest } from './_lib/rateLimit.js'
 import { createEmailProvider, type ResendMessage } from './_lib/emailProvider.js'
 import { isServerDatabaseConfigured, readServerEnv } from './_lib/env.js'
 import { getHeader, json, jsonBody } from './_lib/http.js'
@@ -43,6 +45,9 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
   const body = jsonBody(req)
   // Champ piège, invisible à l'écran : seuls les robots le remplissent.
   if ((body as { website?: unknown } | null)?.website) return json(200, { ok: true })
+
+  const report = body as { type?: unknown; code?: unknown; reason?: unknown; message?: unknown } | null
+  if (report?.type === 'report') return handleReport(req, report)
 
   const values = readValues(body)
   const errors = validateContactForm(values)
@@ -91,6 +96,25 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
     return json(502, { ok: false, error: 'send_failed' })
   }
   return json(200, { ok: true })
+}
+
+async function handleReport(req: ApiRequest, report: { code?: unknown; reason?: unknown; message?: unknown }): Promise<ApiResponse> {
+  const code = typeof report.code === 'string' ? report.code.trim() : ''
+  const reason = typeof report.reason === 'string' ? report.reason : ''
+  const message = typeof report.message === 'string' ? report.message.trim().slice(0, 500) : ''
+  if (!/^[A-Za-z0-9-]{4,24}$/.test(code) || !REPORT_REASONS.includes(reason)) return json(400, { ok: false, error: 'invalid_form' })
+  if (!(await allowRequest(req, 'report', 5, 3600))) return json(429, { ok: false, error: 'too_many_requests' })
+
+  const env = readServerEnv()
+  if (!isServerDatabaseConfigured(env)) return json(503, { ok: false, error: 'report_unavailable' })
+  const ip = getHeader(req, 'x-real-ip') ?? 'unknown'
+  const { error } = await createServerSupabase(env).from('link_reports').insert({
+    code,
+    reason,
+    message,
+    origin_hash: createHash('sha256').update(`${env.supabaseServiceRoleKey}:${ip}`).digest('hex'),
+  })
+  return error ? json(503, { ok: false, error: 'report_unavailable' }) : json(200, { ok: true })
 }
 
 export const config = { api: { bodyParser: false } }

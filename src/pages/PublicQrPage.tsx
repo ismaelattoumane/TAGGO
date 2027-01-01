@@ -1,3 +1,4 @@
+import { ReportLink } from '../features/qr/ReportLink'
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { qrRepository } from '../features/qr/repository'
@@ -214,11 +215,7 @@ export function PublicQrPage() {
         ) : null}
         <p className="public-footer">Powered by TAGGO</p>
       </section>
-      <p style={{ textAlign: 'center', fontSize: '0.875rem' }}>
-        <a href={`${import.meta.env.BASE_URL}contact?sujet=${encodeURIComponent(`Signalement du lien ${tag ?? ''}`)}`}>
-          Signaler ce lien
-        </a>
-      </p>
+      <ReportLink code={tag ?? ''} />
     </main>
   )
 }

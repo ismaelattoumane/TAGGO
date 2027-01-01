@@ -35,6 +35,36 @@ export function syncAnalyticsPath(pathname: string, hostname = window.location.h
   refreshDisableFlag(pathname)
 }
 
+let historyGuarded = false
+
+/**
+ * Google suit lui-même les changements d'adresse d'une application web, avant que
+ * React n'ait réagi. Le blocage est donc posé AVANT que l'adresse change, et
+ * l'adresse précédente (peut-être privée) n'est pas transmise.
+ */
+function guardHistory(): void {
+  if (historyGuarded) return
+  historyGuarded = true
+  const apply = (url: string | URL | null | undefined) => {
+    if (url != null) refreshDisableFlag(new URL(url, window.location.href).pathname)
+    const target = window as unknown as GaWindow
+    // gtag lit l'objet `arguments`.
+    const push: (...args: unknown[]) => void = function () {
+      // eslint-disable-next-line prefer-rest-params
+      target.dataLayer?.push(arguments)
+    }
+    push('set', { page_referrer: window.location.origin })
+  }
+  for (const method of ['pushState', 'replaceState'] as const) {
+    const original = window.history[method].bind(window.history)
+    window.history[method] = (data: unknown, unused: string, url?: string | URL | null) => {
+      apply(url)
+      original(data, unused, url)
+    }
+  }
+  window.addEventListener('popstate', () => refreshDisableFlag(window.location.pathname), true)
+}
+
 export function applyAnalyticsConsent(
   granted: boolean,
   hostname = window.location.hostname,
@@ -42,6 +72,7 @@ export function applyAnalyticsConsent(
 ): void {
   if (!isProductionHost(hostname)) return
 
+  guardHistory()
   consentGranted = granted
   refreshDisableFlag(pathname)
 

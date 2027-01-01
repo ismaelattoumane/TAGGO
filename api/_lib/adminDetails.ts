@@ -1,5 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { googleReport } from './analytics.js'
 import { isUuid } from './catalogTypes.js'
 import { json } from './http.js'
 import type { ApiResponse } from './types.js'
@@ -10,16 +9,6 @@ export const SETTING_KEYS = ['announcement', 'business', 'faq', 'legal_terms', '
 
 const unavailable = () => json(503, { ok: false, error: 'unavailable' })
 const DAY = 86_400_000
-
-function perDay(rows: { at: string }[], days = 30): { day: string; count: number }[] {
-  const counts = new Map<string, number>()
-  for (let i = days - 1; i >= 0; i -= 1) counts.set(new Date(Date.now() - i * DAY).toISOString().slice(0, 10), 0)
-  for (const { at } of rows) {
-    const day = at.slice(0, 10)
-    if (counts.has(day)) counts.set(day, counts.get(day)! + 1)
-  }
-  return [...counts].map(([day, count]) => ({ day, count }))
-}
 
 export async function readDetails(client: SupabaseClient, action: string, id: string): Promise<ApiResponse | null> {
   if (action === 'users') {
@@ -33,6 +22,7 @@ export async function readDetails(client: SupabaseClient, action: string, id: st
         createdAt: user.created_at,
         lastSignInAt: user.last_sign_in_at ?? null,
         confirmed: Boolean(user.email_confirmed_at),
+        banned: Boolean((user as { banned_until?: string }).banned_until && new Date((user as { banned_until?: string }).banned_until!) > new Date()),
       })),
     })
   }
@@ -50,10 +40,11 @@ export async function readDetails(client: SupabaseClient, action: string, id: st
 
   if (action === 'taggo') {
     if (!isUuid(id)) return json(400, { ok: false, error: 'invalid_request' })
-    const [code, scans, subscription] = await Promise.all([
+    const [code, scans, subscription, profile] = await Promise.all([
       client.from('qr_codes').select('public_id, title, destination_url, lifecycle_status, owner_id, created_at').eq('id', id).maybeSingle(),
       client.from('taggo_scans').select('scanned_at', { count: 'exact' }).eq('qr_code_id', id).gt('scanned_at', new Date(Date.now() - 30 * DAY).toISOString()).limit(1000),
       client.from('subscriptions').select('status, ends_at').eq('qr_code_id', id).maybeSingle(),
+      client.from('public_profiles').select('display_name, headline, bio, profile_url').eq('qr_code_id', id).maybeSingle(),
     ])
     if (code.error || !code.data) return unavailable()
     const row = code.data as { owner_id: string | null }
@@ -62,8 +53,10 @@ export async function readDetails(client: SupabaseClient, action: string, id: st
       ok: true,
       taggo: { ...code.data, owner_id: undefined, owner },
       recentScans: scans.count ?? 0,
+      blocked: Boolean((await client.from('taggo_blocks').select('qr_code_id').eq('qr_code_id', id).maybeSingle()).data),
       totalScans: (await client.from('taggo_scans').select('qr_code_id', { count: 'exact', head: true }).eq('qr_code_id', id)).count ?? 0,
       subscription: subscription.data ?? null,
+      profile: profile.data ?? null,
     })
   }
 
@@ -81,31 +74,6 @@ export async function readDetails(client: SupabaseClient, action: string, id: st
       email,
       paymentReference: row.stripe_payment_intent_id,
       codes: (codes.data as unknown as { taggo: { public_id: string } | null }[]).flatMap((item) => (item.taggo ? [item.taggo.public_id] : [])),
-    })
-  }
-
-  if (action === 'analytics') {
-    const since = new Date(Date.now() - 30 * DAY).toISOString()
-    const [scans, orders, users] = await Promise.all([
-      client.from('taggo_scans').select('scanned_at').gt('scanned_at', since).limit(5000),
-      client.from('orders').select('paid_at').gt('paid_at', since).limit(5000),
-      client.from('profiles').select('created_at').gt('created_at', since).limit(5000),
-    ])
-    if (scans.error || orders.error || users.error) return unavailable()
-    let google = null
-    let googleError = false
-    try {
-      google = await googleReport()
-    } catch {
-      googleError = true
-    }
-    return json(200, {
-      ok: true,
-      scans: perDay((scans.data as { scanned_at: string }[]).map((row) => ({ at: row.scanned_at }))),
-      orders: perDay((orders.data as { paid_at: string }[]).map((row) => ({ at: row.paid_at }))),
-      signups: perDay((users.data as { created_at: string }[]).map((row) => ({ at: row.created_at }))),
-      google,
-      googleError,
     })
   }
 

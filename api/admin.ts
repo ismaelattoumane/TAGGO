@@ -1,3 +1,5 @@
+import { adminStats } from './_lib/adminStats.js'
+import { moderationRead, moderationWrite } from './_lib/moderation.js'
 import { readDetails, SETTING_KEYS } from './_lib/adminDetails.js'
 import { isUuid } from './_lib/catalogTypes.js'
 import { sendEmail } from './_lib/emailSend.js'
@@ -29,7 +31,7 @@ function assuranceLevel(token: string): string {
 
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : null)
 
-export async function handler(req: ApiRequest): Promise<ApiResponse> {
+async function route(req: ApiRequest, actor: { id: string }): Promise<ApiResponse> {
   const env = readServerEnv()
   if (!isServerDatabaseConfigured(env)) return json(503, { ok: false, error: 'unavailable' })
 
@@ -42,16 +44,18 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
   if (admin.error || !admin.data) return json(403, { ok: false, error: 'forbidden' })
   if (assuranceLevel(token) !== 'aal2') return json(403, { ok: false, error: 'mfa_required' })
 
+  actor.id = user.id
   const action = typeof req.query?.action === 'string' ? req.query.action : ''
   const method = (req.method ?? 'GET').toUpperCase()
   const body = (method === 'POST' ? (jsonBody(req) ?? {}) : {}) as Record<string, unknown>
 
   if (method === 'GET' && action === 'stats') {
-    const [orders, shipments, stock, withdrawals] = await Promise.all([
+    const [orders, shipments, stock, withdrawals, reports] = await Promise.all([
       client.from('orders').select('subtotal_cents, status').not('paid_at', 'is', null).limit(1000),
       client.from('order_shipments').select('order_id', { count: 'exact', head: true }),
       client.from('qr_codes').select('id', { count: 'exact', head: true }).is('owner_id', null),
       client.from('withdrawal_requests').select('id', { count: 'exact', head: true }).is('handled_at', null),
+      client.from('link_reports').select('id', { count: 'exact', head: true }).is('resolved_at', null),
     ])
     if (orders.error || shipments.error || stock.error || withdrawals.error) return json(503, { ok: false, error: 'unavailable' })
     const paid = (orders.data ?? []) as { subtotal_cents: number; status: string }[]
@@ -63,9 +67,17 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
         toShip: Math.max(0, paid.length - (shipments.count ?? 0)),
         stock: stock.count ?? 0,
         withdrawals: withdrawals.count ?? 0,
+        reports: reports.count ?? 0,
       },
     })
   }
+
+  if (method === 'GET' && action === 'stats2') {
+    const days = [7, 30, 90].includes(Number(req.query?.days)) ? Number(req.query?.days) : 30
+    return adminStats(client, days)
+  }
+  const moderation = method === 'GET' ? await moderationRead(client, action) : await moderationWrite(client, action, body, user.id)
+  if (moderation) return moderation
 
   if (method === 'GET') {
     const id = String(req.query?.id ?? req.query?.order_id ?? '')
@@ -249,6 +261,25 @@ export async function handler(req: ApiRequest): Promise<ApiResponse> {
   }
 
   return json(404, { ok: false, error: 'not_found' })
+}
+
+/** Toute modification réussie est inscrite au journal (sans contenu saisi). */
+export async function handler(req: ApiRequest): Promise<ApiResponse> {
+  const actor = { id: '' }
+  const response = await route(req, actor)
+  if ((req.method ?? '').toUpperCase() === 'POST' && response.status === 200 && actor.id) {
+    try {
+      const body = (jsonBody(req) ?? {}) as Record<string, unknown>
+      const details = ['orderId', 'qrId', 'userId', 'variantId', 'productId', 'id', 'key', 'event', 'quantity', 'blocked', 'banned', 'resolved', 'priceCents']
+        .filter((field) => body[field] !== undefined)
+        .map((field) => `${field}=${String(body[field]).slice(0, 40)}`)
+        .join(' ')
+      await createServerSupabase(readServerEnv()).from('admin_audit').insert({ admin_id: actor.id, action: String(req.query?.action ?? ''), details })
+    } catch {
+      console.warn('[admin] audit not written')
+    }
+  }
+  return response
 }
 
 export const config = { api: { bodyParser: false } }
